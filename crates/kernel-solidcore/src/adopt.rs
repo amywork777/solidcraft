@@ -370,7 +370,13 @@ pub fn union_all(made: Arc<dyn HeldBody>, bodies: &[&Body]) -> Result<Body> {
 pub fn primitive(p: &Primitive, made: Arc<dyn HeldBody>) -> Result<Body> {
     let body = made_from_nothing(made)?;
     match *p {
-        Primitive::Box { a, b } => Ok(with_box_sources(body, a, b)),
+        Primitive::Box { a, b } => match box_sources(&body, a, b) {
+            Some(sources) => Ok(body.with_face_sources(Some(Arc::new(sources)))),
+            None => {
+                log::warn!("box: the registered kernel's faces are not a box's six planes; they have no construction sources");
+                Ok(body)
+            }
+        },
         _ => named_primitive(p, body),
     }
 }
@@ -380,7 +386,10 @@ pub fn primitive(p: &Primitive, made: Arc<dyn HeldBody>) -> Result<Body> {
 /// low or high end of it within the body's tolerance (a kernel puts a face at the end it reaches:
 /// the top of a box from z 2.4 asked 4.0 tall is at 6.3999999999999995, where its corner says
 /// 6.4). A box whose faces are not six such planes, one at each end of each axis, keeps none.
-fn with_box_sources(body: Body, a: Vec3, b: Vec3) -> Body {
+fn box_sources(body: &Body, a: Vec3, b: Vec3) -> Option<Vec<Option<crate::FaceSource>>> {
+    if body.face_count() != 6 {
+        return None;
+    }
     use solidcraft_geom::prelude::*;
     let (lo, hi) = (a.min(b), a.max(b));
     let tolerance = body.tolerance();
@@ -399,22 +408,45 @@ fn with_box_sources(body: Body, a: Vec3, b: Vec3) -> Body {
         };
         Some((u8::try_from(axis).ok()?, high))
     };
-    let roles: Option<Vec<(u8, bool)>> = (0..body.face_count()).map(role).collect();
-    match roles {
-        Some(roles) if roles.len() == 6 && roles.iter().collect::<std::collections::HashSet<_>>().len() == 6 => {
-            let sources = roles.into_iter().map(|(axis, high)| Some(crate::build::box_face_source(axis, high, lo, hi))).collect();
-            body.with_face_sources(Some(std::sync::Arc::new(sources)))
+    let mut seen = std::collections::HashSet::new();
+    (0..6)
+        .map(|f| {
+            let (axis, high) = role(f)?;
+            seen.insert((axis, high)).then(|| Some(crate::build::box_face_source(axis, high, lo, hi)))
+        })
+        .collect()
+}
+
+/// STEP carries no history. Match each outward plane to the corresponding segment of
+/// box_solid's counterclockwise XY rectangle, or to one of its two Z caps. Attach in
+/// record order so edge meetings refer to the returned body's face indices.
+fn named_box(body: Body, a: Vec3, b: Vec3) -> Result<Body> {
+    use crate::{FaceSource, record};
+    use solidcraft_geom::prelude::*;
+
+    let mismatch = || crate::KernelError::Failed("box faces do not match the six outward planes".into());
+    let sources = box_sources(&body, a, b).ok_or_else(mismatch)?;
+    let mut faces = Vec::with_capacity(6);
+    for (i, source) in sources.iter().enumerate() {
+        let Some(FaceSource::Box { axis, high, plane, .. }) = source else { return Err(mismatch()) };
+        if body.planar_face(i).ok_or_else(mismatch)?.normal().dot(plane.normal()) <= 0.0 {
+            return Err(mismatch());
         }
-        _ => {
-            log::warn!("box: the registered kernel's faces are not a box's six planes; they have no construction sources");
-            body
-        }
+        faces.push(match (*axis, *high) {
+            (1, false) => record::profile(&[0]),
+            (0, true) => record::profile(&[1]),
+            (1, true) => record::profile(&[2]),
+            (0, false) => record::profile(&[3]),
+            (2, end) => record::cap(end),
+            _ => return Err(mismatch()),
+        });
     }
+    Ok(record::attach(body.with_face_sources(Some(Arc::new(sources))), &[], Some(faces), &[]))
 }
 
 /// Another kernel's primitive with the history and construction sources solidcore gives its own:
 /// a cylinder's wall and caps, a sphere's or torus's faces swept from its one profile segment. A
-/// box or a wedge keeps what came back.
+/// box gets its rectangular extrusion history. A wedge keeps what came back.
 pub fn named_primitive(p: &Primitive, body: Body) -> Result<Body> {
     match *p {
         Primitive::Cylinder { base, axis, radius, height } => {
@@ -422,7 +454,8 @@ pub fn named_primitive(p: &Primitive, body: Body) -> Result<Body> {
             crate::smlib_sweeps::name_cylinder(body, &c.plane, c.lo, c.hi, &c.region)
         }
         Primitive::Sphere { .. } | Primitive::Torus { .. } => crate::smlib_sweeps::name_revolved_primitive(body),
-        Primitive::Box { .. } | Primitive::Wedge { .. } => Ok(body),
+        Primitive::Box { a, b } => named_box(body, a, b),
+        Primitive::Wedge { .. } => Ok(body),
     }
 }
 
