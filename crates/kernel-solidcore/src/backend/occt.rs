@@ -648,6 +648,31 @@ mod tests {
     }
 
     #[test]
+    fn a_join_keeps_the_unique_top_cap_but_does_not_guess_between_flush_walls() {
+        use crate::history::FaceOrigin;
+        use solidcraft_geom::prelude::*;
+
+        let base = crate::box_solid(v(0., 0., 0.), v(6., 4., 1.)).unwrap();
+        let join = |step: &Body| crate::occt_exchange::boolean(&base, step, BoolOp::Union).unwrap().unwrap().unwrap();
+        let step = crate::box_solid(v(1., 1., 1.), v(5., 3., 3.)).unwrap();
+        let joined = join(&step);
+        let top = |b: &Body| {
+            (0..b.face_count())
+                .find(|&i| {
+                    let p = b.planar_face(i).unwrap();
+                    p.normal() == Vec3::Z && (p.origin.z - 3.).abs() < 1e-9
+                })
+                .unwrap()
+        };
+        let (child, parent) = (top(&joined), top(&step));
+        assert_eq!(joined.history().unwrap().faces[child].origins, [FaceOrigin::Face { operand: 1, face: parent }]);
+        assert_eq!(joined.face_sources().unwrap()[child], step.face_sources().unwrap()[parent]);
+
+        let flush = crate::box_solid(v(0., 0., 1.), v(6., 4., 3.)).unwrap();
+        assert!(join(&flush).history().is_none());
+    }
+
+    #[test]
     fn a_cut_that_removes_everything_is_empty() {
         let a = Occt.primitive(&Primitive::Box { a: v(0.0, 0.0, 0.0), b: v(1.0, 1.0, 1.0) }).unwrap();
         let b = Occt.primitive(&Primitive::Box { a: v(-1.0, -1.0, -1.0), b: v(2.0, 2.0, 2.0) }).unwrap();
