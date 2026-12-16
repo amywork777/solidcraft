@@ -100,10 +100,23 @@ fn hammersley(i: u32, n: u32) -> (f32, f32) {
     (i as f32 / n as f32, i.reverse_bits() as f32 * (1.0 / 4_294_967_296.0))
 }
 
+/// The Hammersley angles do not depend on the pixel, view angle or roughness. Keep exactly
+/// the same f32 expressions, but compute their trigonometry once instead of per texel/sample.
+fn ggx_samples(count: u32) -> Vec<[f32; 3]> {
+    (0..count)
+        .map(|i| {
+            let (e1, e2) = hammersley(i, count);
+            let phi = 2.0 * PI * e1;
+            [e2, phi.cos(), phi.sin()]
+        })
+        .collect()
+}
+
 /// The environment `source` seen through a GGX lobe of roughness `rough` about each texel's
 /// direction (the split-sum's prefiltered radiance, with n = v = r), at `width`.
 fn prefiltered(source: &Equirect, rough: f32, width: usize) -> Equirect {
     let a = (rough * rough).max(1e-4);
+    let samples = ggx_samples(SAMPLES);
     let mut rgb = Vec::with_capacity(width * width / 2);
     for y in 0..width / 2 {
         for x in 0..width {
@@ -112,12 +125,10 @@ fn prefiltered(source: &Equirect, rough: f32, width: usize) -> Equirect {
             let t = normalized(cross(helper, n));
             let b = cross(n, t);
             let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
-            for i in 0..SAMPLES {
-                let (e1, e2) = hammersley(i, SAMPLES);
-                let phi = 2.0 * PI * e1;
+            for &[e2, cos_phi, sin_phi] in &samples {
                 let cos = ((1.0 - e2) / (1.0 + (a * a - 1.0) * e2)).sqrt();
                 let sin = (1.0 - cos * cos).max(0.0).sqrt();
-                let h: [f32; 3] = std::array::from_fn(|c| t[c] * sin * phi.cos() + b[c] * sin * phi.sin() + n[c] * cos);
+                let h: [f32; 3] = std::array::from_fn(|c| t[c] * sin * cos_phi + b[c] * sin * sin_phi + n[c] * cos);
                 let nh = dot(n, h);
                 let l: [f32; 3] = std::array::from_fn(|c| 2.0 * nh * h[c] - n[c]);
                 let nl = dot(n, l);
@@ -255,17 +266,20 @@ pub(crate) fn prefilter(studio: Equirect) -> (Vec<Equirect>, Equirect) {
 /// The split-sum environment BRDF at (`nv`, perceptual `roughness`): the scale A and bias B on
 /// F0 (Khronos glTF-IBL-Sampler `LUT`, GGX with height-correlated Smith visibility), `samples`
 /// Hammersley GGX half vectors.
+#[cfg(test)]
 fn dfg_at(nv: f32, roughness: f32, samples: u32) -> [f32; 2] {
+    dfg_samples(nv, roughness, &ggx_samples(samples))
+}
+
+fn dfg_samples(nv: f32, roughness: f32, samples: &[[f32; 3]]) -> [f32; 2] {
     let v = [(1.0 - nv * nv).max(0.0).sqrt(), 0.0, nv];
     let alpha = roughness * roughness;
     let a2 = alpha * alpha;
     let (mut a, mut b) = (0.0f32, 0.0f32);
-    for i in 0..samples {
-        let (e1, e2) = hammersley(i, samples);
-        let phi = 2.0 * PI * e1;
+    for &[e2, cos_phi, sin_phi] in samples {
         let cos = ((1.0 - e2) / (1.0 + (a2 - 1.0) * e2)).sqrt();
         let sin = (1.0 - cos * cos).max(0.0).sqrt();
-        let h = [sin * phi.cos(), sin * phi.sin(), cos];
+        let h = [sin * cos_phi, sin * sin_phi, cos];
         let vh = dot(v, h);
         let nl = (2.0 * vh * h[2] - v[2]).clamp(0.0, 1.0);
         if nl > 0.0 {
@@ -276,14 +290,19 @@ fn dfg_at(nv: f32, roughness: f32, samples: u32) -> [f32; 2] {
             b += fc * v_pdf;
         }
     }
-    [4.0 * a / samples as f32, 4.0 * b / samples as f32]
+    [4.0 * a / samples.len() as f32, 4.0 * b / samples.len() as f32]
 }
 
 /// The environment-BRDF table: row `y` at roughness `(y + ½) / DFG_SIZE`, column `x` at n·v
 /// `(x + ½) / DFG_SIZE`, (A, B, 0) per texel.
 fn dfg() -> Vec<[f32; 3]> {
     let at = |i: usize| (i as f32 + 0.5) / DFG_SIZE as f32;
-    (0..DFG_SIZE).flat_map(|y| (0..DFG_SIZE).map(move |x| (x, y))).map(|(x, y)| dfg_at(at(x), at(y), DFG_SAMPLES)).map(|[a, b]| [a, b, 0.0]).collect()
+    let samples = ggx_samples(DFG_SAMPLES);
+    (0..DFG_SIZE)
+        .flat_map(|y| (0..DFG_SIZE).map(move |x| (x, y)))
+        .map(|(x, y)| dfg_samples(at(x), at(y), &samples))
+        .map(|[a, b]| [a, b, 0.0])
+        .collect()
 }
 
 /// The IEEE half-float bits nearest `f` (non-negative radiance; past the largest half, the
@@ -441,6 +460,17 @@ impl Environment {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reused_samples_match_the_original_f32_expressions_bit_for_bit() {
+        for count in [64, super::SAMPLES, super::DFG_SAMPLES] {
+            for (i, actual) in super::ggx_samples(count).iter().enumerate() {
+                let (e1, e2) = super::hammersley(i as u32, count);
+                let phi = 2.0 * super::PI * e1;
+                assert_eq!(actual.map(f32::to_bits), [e2, phi.cos(), phi.sin()].map(f32::to_bits));
+            }
+        }
+    }
+
     use super::*;
 
     #[test]
