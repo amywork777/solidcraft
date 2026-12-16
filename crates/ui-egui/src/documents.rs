@@ -2455,6 +2455,8 @@ fn method_requires_foreground_tab(req: &crate::control::ControlRequest) -> bool 
             | "ui.documents"
             | "ui.panel_fixture"
             | "ui.icon_audit"
+            | "document.snapshot.import"
+            | "document.snapshot.export"
             | "document.import"
             | "document.saved"
     ) {
@@ -3189,8 +3191,12 @@ pub fn import(app: &mut SolveApp, p: &Value) -> Result<Value, String> {
     if !app.preferences.keep_print_faces {
         doc.print_faces.clear();
     }
+    replace_imported_session(app, Session::opened(doc, None))
+}
+
+pub(crate) fn replace_imported_session(app: &mut SolveApp, session: Session) -> Result<Value, String> {
     let replaced = app.docs.active;
-    open_tab(app, Session::opened(doc, None))?;
+    open_tab(app, session)?;
     close(app, replaced, true);
     let errors = app.session.model.results.iter().filter(|r| r.error.is_some()).count();
     let revision = app.session.design_revision();

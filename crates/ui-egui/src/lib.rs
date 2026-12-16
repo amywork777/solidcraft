@@ -125,6 +125,7 @@ pub mod dim_view;
 mod dimension_create_ui_tests;
 #[cfg(test)]
 mod dock_dialog_ui_tests;
+mod document_snapshot;
 pub mod documents;
 #[cfg(test)]
 mod documents_close_tests;
