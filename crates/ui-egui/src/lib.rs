@@ -64,6 +64,7 @@ mod control_click_view_tests;
 pub mod control_job;
 mod control_joint_drive;
 mod control_joint_pose;
+mod control_parameter_reconcile;
 mod control_params;
 pub mod control_switch;
 pub mod crash_ui;

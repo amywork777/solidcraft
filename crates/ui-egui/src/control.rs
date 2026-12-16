@@ -465,7 +465,7 @@ fn form_validation_refusal(app: &SolveApp, steps: &[Value]) -> Option<&'static s
 /// `rollback` (the default), the design goes back to its checkpoint. Step failures are part of
 /// the reply; refusals (`engine.batch unavailable: …`) come before anything runs, so the client
 /// can send the steps one by one instead.
-fn batch(app: &mut SolveApp, q: params::Batch) -> Outcome {
+pub(crate) fn batch(app: &mut SolveApp, q: params::Batch) -> Outcome {
     let steps = &q.commands;
     if steps.len() > MAX_BATCH {
         return err(format!("engine.batch: commands must be an array of at most {MAX_BATCH} steps"));
@@ -1283,6 +1283,7 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, method: &str, p: &Value, in
         // A host that keeps the files itself (an editing embed, #8517).
         "document.snapshot.export" => wrap(crate::document_snapshot::export(app, p)),
         "document.snapshot.import" => wrap(crate::document_snapshot::import(app, p)),
+        "document.parameters.reconcile" => wrap(crate::control_parameter_reconcile::reconcile(app, p)),
         "document.export" => wrap(crate::documents::export(app)),
         "document.import" => wrap(crate::documents::import(app, p)),
         "document.saved" => wrap(crate::documents::saved(app, p)),
@@ -7237,5 +7238,42 @@ pub(crate) mod tests {
         assert_eq!(multi_picked[1]["id"], 2);
         assert_eq!(multi_picked[1]["items"][0]["label"], "Body1");
         assert_ne!(face_id, body_id);
+    }
+    #[test]
+    fn parameter_reconcile_is_guarded_atomic_and_exports_its_own_revision() {
+        assert!(crate::control_job::changes_the_design("document.parameters.reconcile"));
+        let mut h = crate::scenario::Harness::new();
+        assert_eq!(
+            batch(
+                &mut h,
+                json!({"commands":[
+                    {"command":"parameters.add","params":{"name":"w","expression":"10"}},
+                    {"command":"parameters.add","params":{"name":"twice","expression":"w*2"}}
+                ]})
+            )["ok"],
+            true
+        );
+        let before = h.call("document.export", json!({}))["result"].clone();
+        let edits = json!([{"name":"w","expression":"12"},{"name":"twice","expression":"w*3"}]);
+        for (id, rev) in [(json!("other"), before["revision"].clone()), (before["document_id"].clone(), json!(0))] {
+            let r = h.call("document.parameters.reconcile", json!({"document_id":id,"revision":rev,"parameters":edits}));
+            assert_eq!(r["result"]["applied"], false, "{r}");
+            assert_eq!(h.call("document.export", json!({}))["result"]["text"], before["text"]);
+        }
+        let r =
+            h.call("document.parameters.reconcile", json!({"document_id":before["document_id"],"revision":before["revision"],"parameters":edits}));
+        assert_eq!(r["result"]["applied"], true, "{r}");
+        let current = h.call("document.export", json!({}))["result"].clone();
+        assert_eq!(r["result"]["text"], current["text"]);
+        assert_eq!(r["result"]["revision"], current["revision"]);
+        let listed = h.call("engine.execute", json!({"command":"parameters.list","params":{}}));
+        let rows = listed["result"]["parameters"].as_array().unwrap();
+        assert_eq!(rows.iter().find(|p| p["name"] == "twice").unwrap()["value"], 36.0);
+        let stale =
+            h.call("document.parameters.reconcile", json!({"document_id":before["document_id"],"revision":before["revision"],"parameters":edits}));
+        assert_eq!(stale["result"]["applied"], false);
+        let bad=h.call("document.parameters.reconcile",json!({"document_id":current["document_id"],"revision":current["revision"],"parameters":[{"name":"w","expression":"15"},{"name":"twice","expression":"1 +"}]}));
+        assert_eq!(bad["ok"], false, "{bad}");
+        assert_eq!(h.call("document.export", json!({}))["result"]["text"], current["text"]);
     }
 }
