@@ -494,6 +494,7 @@ pub(crate) fn changes_the_design(method: &str) -> bool {
             | "command"
             | "engine.script"
             | "engine.batch"
+            | "document.parameters.reconcile"
             | "document.import"
             | "document.saved"
             | "document.close"

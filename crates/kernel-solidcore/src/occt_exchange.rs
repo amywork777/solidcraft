@@ -248,10 +248,51 @@ pub fn loft_to_point_with_rails(
 /// operand Open CASCADE doesn't take, logged).
 pub fn boolean(a: &Body, b: &Body, op: solidcraft_kernel_api::BoolOp) -> Option<Result<Option<Body>>> {
     use solidcraft_kernel_api::Modelling;
-    run(&crate::backend::Occt, OpKind::Boolean, &[a, b], |k, f| match f {
+    let made = run(&crate::backend::Occt, OpKind::Boolean, &[a, b], |k, f| match f {
         [fa, fb] => k.boolean(fa, fb, op),
         _ => Err(BackendError::Invalid("a boolean takes two bodies".into())),
-    })
+    })?;
+    Some(made.map(|result| match result {
+        Some(body) if op == solidcraft_kernel_api::BoolOp::Union => Some(named_union(body, [a, b])),
+        other => other,
+    }))
+}
+
+/// A union can trim a planar face, but cannot introduce a new supporting plane or
+/// reverse the material side. Only report lineage when every output plane has a
+/// unique oriented parent. A coincident pair facing the same way could be a merge.
+/// STEP does not tell us that a trim survived unchanged, so never claim Kept.
+fn named_union(body: Body, operands: [&Body; 2]) -> Body {
+    use crate::history::{BodyHistory, Change};
+    use crate::record;
+    use solidcraft_geom::prelude::*;
+
+    // Bound the pairwise search and leave non-planar or ambiguous results alone.
+    let count = operands[0].face_count().saturating_add(operands[1].face_count());
+    if body.history().is_some() || count.saturating_mul(body.face_count()) > 1_000_000 {
+        return body;
+    }
+    let mut planes = Vec::new();
+    for (operand, input) in operands.iter().enumerate() {
+        for face in 0..input.face_count() {
+            let Some(plane) = input.planar_face(face) else { return body };
+            planes.push((operand, face, plane));
+        }
+    }
+    let tolerance = body.tolerance().max(operands[0].tolerance()).max(operands[1].tolerance());
+    let mut faces = Vec::with_capacity(body.face_count());
+    for i in 0..body.face_count() {
+        let Some(out) = body.planar_face(i) else { return body };
+        let mut parents = planes.iter().filter(|(_, _, p)| p.normal() == out.normal() && p.height(out.origin).abs() <= tolerance);
+        let Some(&(operand, face, _)) = parents.next() else { return body };
+        if parents.next().is_some() {
+            return body;
+        }
+        faces.push(record::from_face(operand, face, Change::Modified));
+    }
+    let named = record::attach(body, &record::counts(&operands), Some(faces), &[]);
+    let sources = named.history().map(|h| std::sync::Arc::new(h.face_sources(&operands)));
+    named.with_face_sources(sources)
 }
 
 /// `regions` on `plane` extruded from `start` to `end` by Open CASCADE, one body per region,

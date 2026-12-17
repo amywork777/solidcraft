@@ -588,6 +588,32 @@ mod tests {
     }
 
     #[test]
+    fn a_routed_box_names_each_plane_as_solidcore_does() {
+        use solidcraft_geom::prelude::*;
+
+        let (a, b) = (v(3.0, -2.0, 5.0), v(-1.0, 1.0, 2.0));
+        let ours = crate::build::box_solid(a, b).unwrap();
+        let theirs = crate::occt_exchange::primitive(&Primitive::Box { a, b }).expect("OCCT made the box").unwrap();
+        assert_eq!(theirs.face_count(), 6);
+        for i in 0..6 {
+            // Each outward normal occurs exactly once. STEP can reorder the six faces.
+            let n = theirs.planar_face(i).unwrap().normal();
+            let j = (0..6).find(|&j| ours.planar_face(j).unwrap().normal().dot(n) > 0.999999).unwrap();
+            assert_eq!(theirs.face_sources().unwrap()[i], ours.face_sources().unwrap()[j]);
+            assert_eq!(theirs.history().unwrap().faces[i], ours.history().unwrap().faces[j]);
+        }
+    }
+
+    #[test]
+    fn a_box_cannot_inherit_names_from_different_bounds() {
+        let (a, b) = (v(0.0, 0.0, 0.0), v(1.0, 1.0, 1.0));
+        let made = Occt.primitive(&Primitive::Box { a, b }).unwrap();
+        let raw = Body::from_record(Occt.export(&made).unwrap().record).unwrap();
+        // The normals still match, but one plane is in the wrong place.
+        assert!(crate::adopt::named_primitive(&Primitive::Box { a, b: v(1.0, 1.0, 2.0) }, raw).is_err());
+    }
+
+    #[test]
     fn a_profile_far_from_the_origin_closes_where_it_returns() {
         // A unit square 1e9 out: one loop of four lines (tolerance 1e-9 of its coordinates
         // would be 1, and close it after the first line).
@@ -619,6 +645,31 @@ mod tests {
             (if chosen() { crate::occt_exchange::boolean(&a, &b, BoolOp::Cut) } else { None }).expect("Open CASCADE makes it").unwrap().unwrap();
         assert!((volume(&cut) - 7.0).abs() < 1e-9);
         assert!(cut.history().is_none(), "the STEP exchange carries no history yet");
+    }
+
+    #[test]
+    fn a_join_keeps_the_unique_top_cap_but_does_not_guess_between_flush_walls() {
+        use crate::history::FaceOrigin;
+        use solidcraft_geom::prelude::*;
+
+        let base = crate::box_solid(v(0., 0., 0.), v(6., 4., 1.)).unwrap();
+        let join = |step: &Body| crate::occt_exchange::boolean(&base, step, BoolOp::Union).unwrap().unwrap().unwrap();
+        let step = crate::box_solid(v(1., 1., 1.), v(5., 3., 3.)).unwrap();
+        let joined = join(&step);
+        let top = |b: &Body| {
+            (0..b.face_count())
+                .find(|&i| {
+                    let p = b.planar_face(i).unwrap();
+                    p.normal() == Vec3::Z && (p.origin.z - 3.).abs() < 1e-9
+                })
+                .unwrap()
+        };
+        let (child, parent) = (top(&joined), top(&step));
+        assert_eq!(joined.history().unwrap().faces[child].origins, [FaceOrigin::Face { operand: 1, face: parent }]);
+        assert_eq!(joined.face_sources().unwrap()[child], step.face_sources().unwrap()[parent]);
+
+        let flush = crate::box_solid(v(0., 0., 1.), v(6., 4., 3.)).unwrap();
+        assert!(join(&flush).history().is_none());
     }
 
     #[test]

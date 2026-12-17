@@ -64,6 +64,7 @@ mod control_click_view_tests;
 pub mod control_job;
 mod control_joint_drive;
 mod control_joint_pose;
+mod control_parameter_reconcile;
 mod control_params;
 pub mod control_switch;
 pub mod crash_ui;
@@ -125,6 +126,7 @@ pub mod dim_view;
 mod dimension_create_ui_tests;
 #[cfg(test)]
 mod dock_dialog_ui_tests;
+mod document_snapshot;
 pub mod documents;
 #[cfg(test)]
 mod documents_close_tests;
