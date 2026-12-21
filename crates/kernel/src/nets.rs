@@ -10,8 +10,8 @@ use solidcraft_kernel_api::OpKind;
 
 pub use solidcraft_kernel_api::nets::{
     Continuity, CreaseRun, EdgeEdit, EdgeEdited, EditLimits, FaceEdit, FaceEdited, FaceField, FaceNet, FieldLock, FieldLocks, GapLaw, GapOutlier,
-    GapTrend, KnotCheck, KnotSkip, MAX_NET_POINTS, NearPair, NetCheck, NetDirection, NetEdit, NetEditRefused, NetEdited, NetFalloff,
-    NetFalloffShape, NetMove, NetMoveRefused, NetMoved, NetPicks, NetRefused, NetShape, PointMove, RemovedKnot, RunGap,
+    GapTrend, KnotCheck, KnotSkip, MAX_NET_POINTS, NearPair, NetCheck, NetDirection, NetEdit, NetEditRefused, NetEdited, NetFalloff, NetFalloffShape,
+    NetMove, NetMoveRefused, NetMoved, NetPicks, NetRefused, NetShape, PointMove, RemovedKnot, RunGap,
 };
 
 use crate::{Which, which};
