@@ -237,9 +237,9 @@ pub struct Page {
     host_zoom: f32,
     /// The sheet and the size it was last fitted to: Fit sheet again when either changes.
     fitted: Option<(u64, [u64; 2])>,
-    /// The canvas size the sheet was fitted on, while nothing has moved it since: the sheet is
-    /// fitted again when the canvas changes size (a window resized, a panel opened).
-    fitted_on: Option<egui::Vec2>,
+    /// The canvas size and the free part of it the sheet was fitted on, while nothing has moved it
+    /// since: the sheet is fitted again when either changes (a window resized, the Browser opened).
+    fitted_on: Option<(egui::Vec2, Rect)>,
     /// The sheet shown, when the drawing still has it.
     sheet: Option<u64>,
     drawing: Option<(u64, u64)>,
@@ -600,7 +600,9 @@ fn free_area(app: &SolveApp, canvas: Rect) -> Rect {
     // The ribbon, the Browser and the History float over the canvas in the classic layout: the
     // sheet is framed beside them, not under them (#19070). Each takes the side that costs the paper the least room.
     let around = area;
-    for cover in app.shell.cards.iter().copied().chain(app.shell.browser.filter(|_| app.ui.show_browser)).chain(app.shell.history) {
+    // The shared host's Browser is read from its layout: `shell.browser` is empty until it paints.
+    let browser = crate::shell::left_panels(app).into_iter().chain(app.shell.browser.filter(|_| app.ui.show_browser));
+    for cover in app.shell.cards.iter().copied().chain(browser).chain(app.shell.history) {
         if !cover.is_finite() || !cover.is_positive() || !cover.intersects(area) {
             continue;
         }
@@ -689,20 +691,20 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) -> bool {
     let base = true_size_now(app, ui.ctx());
     let owns_tools = app.drawing_workspace.page_view == 0 || app.session.view_context.focused() == app.drawing_workspace.page_view;
     let key = (sheet, [size.x.to_bits(), size.y.to_bits()]);
+    let area = free_area(app, canvas);
     let page = &mut app.drawing_workspace.page;
     page.host_zoom = ui.ctx().zoom_factor();
-    if page.fitted_on.is_some_and(|size| size != canvas.size()) {
+    if page.fitted_on.is_some_and(|fitted_on| fitted_on != (canvas.size(), area)) {
         page.fitted = None;
     }
     if page.fitted != Some(key) {
-        let area = free_area(app, canvas);
         let (target, scale) = framed(canvas, area, size, base);
         let page = &mut app.drawing_workspace.page;
         page.cam.target.x = target.x;
         page.cam.target.y = target.y;
         page.scale = scale;
         page.fitted = Some(key);
-        page.fitted_on = Some(canvas.size());
+        page.fitted_on = Some((canvas.size(), area));
     }
     let framed_as = (app.drawing_workspace.page.cam.target, app.drawing_workspace.page.scale);
     let page = &mut app.drawing_workspace.page;
