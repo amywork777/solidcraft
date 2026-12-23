@@ -526,7 +526,7 @@ theme_keys! {
         app_bar_separator, surface_accent, mesh_accent, form_accent, render_accent, on_accent, agent_ok, agent_busy, app_bar_hover_subtle,
         app_bar_hover_button, app_bar_hover_strong, app_bar_tab_active,
         form_ink, form_dim, form_primary, form_primary_fill, form_error, form_error_fill, form_success, form_success_fill, dialog_body, dialog_footer, dialog_rule, control_fill, control_border, dialog_label, selected_ink, selected_bg,
-        card_fill,
+        card_fill, side_panel, drawing_stage,
     ],
     many: [continuity, logo, library_highlights, section_hatch, paper_lines, paper_dark_lines],
     icons: [highlight, agent, marker_halo],
@@ -1780,6 +1780,16 @@ mod tests {
         }
         let mut file = json!({"format":FORMAT,"name":"Cards","base":"dark","colors":{"card_fill":"#12345680"}});
         assert_eq!(resolve(&from_value(&file).unwrap()).card_fill, parse_color("#12345680").unwrap());
+        // The Browser and the drawing's stage follow the ribbon and the view until a file says otherwise.
+        let plain = resolve(
+            &from_value(&json!({"format":FORMAT,"name":"Plain","base":"dark","colors":{"toolbar":"#102030","viewport_top":"#405060"}})).unwrap(),
+        );
+        assert_eq!((plain.side_panel_fill(), plain.drawing_stage_fill()), (plain.toolbar, plain.viewport_top));
+        let own = resolve(
+            &from_value(&json!({"format":FORMAT,"name":"Own","base":"dark","colors":{"side_panel":"#112233d1","drawing_stage":"#2c323d"}})).unwrap(),
+        );
+        assert_eq!((own.side_panel_fill(), own.drawing_stage_fill()), (parse_color("#112233d1").unwrap(), parse_color("#2c323d").unwrap()));
+        assert_eq!(own.toolbar, solidcraft_theme::Tokens::dark().toolbar);
         file["colors"]["card_fill"] = json!("#nothex");
         assert!(from_value(&file).is_err());
     }

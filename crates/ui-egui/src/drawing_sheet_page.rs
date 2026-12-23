@@ -187,7 +187,7 @@ pub fn sheet_colours(app: &SolveApp) -> (Color32, Color32, [Color32; 5]) {
     let dark = solidcraft_theme::is_dark();
     let colour = SheetColour::parse(&app.preferences.drawing_sheet_colour).unwrap_or(SheetColour::White);
     let (paper, ink) = colour.paper(&t, dark);
-    let (stage, paper) = stage_and_paper(paper, t.viewport_top);
+    let (stage, paper) = stage_and_paper(paper, t.drawing_stage_fill());
     let [hidden, centre, line, text] = line_colours(&app.preferences, &t, colour, dark).unwrap_or([ink; 4]);
     (stage, paper, [ink, hidden, centre, line, text])
 }

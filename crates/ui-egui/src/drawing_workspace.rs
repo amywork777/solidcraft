@@ -1004,7 +1004,7 @@ pub(crate) fn show_setup(app: &mut SolveApp, ui: &mut egui::Ui) {
     let rect = ui.max_rect();
     app.viewport.rect = Some(rect);
     let t = Tokens::get();
-    ui.painter().rect_filled(rect, 0.0, t.viewport_top);
+    ui.painter().rect_filled(rect, 0.0, t.drawing_stage_fill());
     let bounds = crate::shell::workspace_content(app, rect);
     first_sheet::show(app, ui, bounds);
 }
