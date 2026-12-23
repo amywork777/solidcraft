@@ -663,6 +663,47 @@ impl FontFace {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn weight(&self) -> f32 {
+        self.tweak
+            .coords
+            .as_ref()
+            .iter()
+            .find_map(|(tag, weight)| (tag == &font_types::Tag::new(b"wght")).then_some(*weight))
+            .unwrap_or(400.0)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn fixed_pitch(&mut self, metrics: &StyledMetrics) -> bool {
+        self.advance_width_unscaled('i', metrics) == self.advance_width_unscaled('W', metrics)
+    }
+
+    /// Advance of `text` in physical pixels in the host page's font, or `None` where this face
+    /// keeps its own: off the web, without a page font, and for fixed-pitch faces.
+    #[cfg_attr(not(target_arch = "wasm32"), expect(clippy::unused_self, clippy::needless_pass_by_ref_mut))]
+    pub(crate) fn browser_advance_px(
+        &mut self,
+        text: &str,
+        next: Option<char>,
+        metrics: &StyledMetrics,
+    ) -> Option<f32> {
+        core::cfg_select! {
+            target_arch = "wasm32" => {
+                let browser = super::glyph_rasterizer::browser_text()?;
+                if self.fixed_pitch(metrics) {
+                    return None;
+                }
+                let font_size = metrics.scale / metrics.pixels_per_point;
+                (browser.advance)(text, next, font_size, self.weight())
+                    .map(|advance| advance * metrics.pixels_per_point)
+            }
+            _ => {
+                let _ = (text, next, metrics);
+                None
+            }
+        }
+    }
+
     /// Render a glyph to a bitmap: a color glyph if the font has one, else the outline as coverage.
     ///
     /// Not cached: see [`crate::text::glyph_atlas::GlyphAtlas::allocate_outline`].
@@ -676,7 +717,7 @@ impl FontFace {
         let bitmap = self.font.rasterize_glyph(metrics, glyph_id, bin, hinting_target)?;
         #[cfg(target_arch = "wasm32")]
         if !bitmap.is_color
-            && let Some(paint) = super::glyph_rasterizer::bitmap_painter()
+            && let Some(browser) = super::glyph_rasterizer::browser_text()
         {
             let characters = self.bitmap_characters.get_or_insert_with(|| {
                 let mut characters = HashMap::default();
@@ -688,11 +729,17 @@ impl FontFace {
                 characters
             });
             if let Some(&character) = characters.get(&glyph_id) {
-                let weight = self.tweak.coords.as_ref().iter()
-                    .find_map(|(tag, weight)| (tag == &font_types::Tag::new(b"wght")).then_some(*weight))
-                    .unwrap_or(400.0);
-                let advance = self.advance_width_unscaled(character, metrics) * metrics.px_scale_factor;
-                if let Some(replacement) = paint(character, metrics.scale, weight, advance, bin.as_float()) {
+                let cell_px = self.fixed_pitch(metrics).then(|| {
+                    self.advance_width_unscaled(character, metrics) * metrics.px_scale_factor
+                });
+                if let Some(replacement) = (browser.paint)(super::BrowserGlyph {
+                    character,
+                    font_size: metrics.scale / metrics.pixels_per_point,
+                    weight: self.weight(),
+                    pixels_per_point: metrics.pixels_per_point,
+                    subpixel_offset_px: bin.as_float(),
+                    cell_px,
+                }) {
                     return Some(replacement);
                 }
             }

@@ -53,7 +53,10 @@ impl AppRunner {
                 .and_then(|document| document.document_element())
             && root.has_attribute("data-studio-canvas-font")
         {
-            egui::epaint::text::install_bitmap_painter(super::canvas_glyphs::paint_studio_glyph);
+            egui::epaint::text::install_browser_text(egui::epaint::text::BrowserText {
+                advance: super::canvas_glyphs::page_font_advance,
+                paint: super::canvas_glyphs::paint_page_font,
+            });
             let _ = root.set_attribute("data-studio-font-rasterizer", "active");
         }
 

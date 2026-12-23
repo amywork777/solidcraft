@@ -246,7 +246,8 @@ fn layout_shaped_run(
     let mut cluster_start_byte: usize = 0;
     let mut cluster_glyph_count: usize = 0;
 
-    for (info, pos) in iter::zip(glyph_buffer.glyph_infos(), glyph_buffer.glyph_positions()) {
+    let infos = glyph_buffer.glyph_infos();
+    for (index, (info, pos)) in iter::zip(infos, glyph_buffer.glyph_positions()).enumerate() {
         let glyph_id = skrifa::GlyphId::new(info.glyph_id);
         let cluster = info.cluster;
         let mut advance_width_px = pos.x_advance as f32 * px_scale;
@@ -257,6 +258,21 @@ fn layout_shaped_run(
             .get(cluster as usize..)
             .and_then(|s| s.chars().next())
             .unwrap_or('\u{FFFD}'); // Unicode Replacement Character
+
+        // One left-to-right cluster drawn as one glyph is as wide as the host page draws it.
+        let cluster_end = infos
+            .get(index + 1)
+            .map_or(run_text.len(), |next| next.cluster as usize);
+        let starts_cluster = index == 0 || infos[index - 1].cluster != cluster;
+        if starts_cluster
+            && (cluster as usize) < cluster_end
+            && let Some(text) = run_text.get(cluster as usize..cluster_end)
+            && let next = run_text.get(cluster_end..).and_then(|s| s.chars().next())
+            && let Some(advance) =
+                fonts.browser_advance_px(run.font_key, text, next, face_metrics)
+        {
+            advance_width_px = advance;
+        }
 
         // Tab is a layout concept, not a glyph — the shaper doesn't know about tab stops.
         // Override the advance width using the font's configured tab size.
@@ -913,7 +929,16 @@ fn replace_last_glyph_with_overflow_character(
 
         let advance_width_px = match &raster {
             Some(raster) => raster.advance_px,
-            None => glyph_info.advance_width_unscaled.0 * font_face_metrics.px_scale_factor,
+            None => fonts
+                .browser_advance_px(
+                    face_key,
+                    overflow_character.encode_utf8(&mut utf8),
+                    None,
+                    &font_face_metrics,
+                )
+                .unwrap_or(
+                    glyph_info.advance_width_unscaled.0 * font_face_metrics.px_scale_factor,
+                ),
         };
         let replacement_glyph_width = advance_width_px / pixels_per_point;
 

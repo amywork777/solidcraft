@@ -81,4 +81,4 @@ impl Default for TextOptions {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use glyph_rasterizer::install_bitmap_painter;
+pub use glyph_rasterizer::{BrowserGlyph, BrowserText, install_browser_text};
