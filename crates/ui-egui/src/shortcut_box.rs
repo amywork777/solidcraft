@@ -378,7 +378,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         if progress == 0.0 {
             app.sbox.at = None;
         }
-        if ribbon.is_none() && progress == 0.0 {
+        // Studio has its own search button beside its tools; only the opened sheet is drawn here.
+        if (ribbon.is_none() || app.studio_hide_ribbon) && progress == 0.0 {
             return;
         }
     }
