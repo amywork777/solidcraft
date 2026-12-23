@@ -2234,18 +2234,14 @@ pub fn studio_toolbar_icon(name: &str, dark: bool, size: u32) -> Vec<u8> {
     };
     let ink = icons::role_colour("ink", look);
     let luma = |r: u8, g: u8, b: u8| 54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b);
-    let ink = if luma(ink.r(), ink.g(), ink.b()) < 51 * 256 {
-        egui::Color32::from_rgb(44, 113, 151)
-    } else {
-        ink
-    };
-    pixmap.pixels().iter().flat_map(|p| {
-        let c = p.demultiply();
-        let low = luma(c.red(), c.green(), c.blue()) < 51 * 256;
-        if low && c.alpha() != 0 {
-            [ink.r(), ink.g(), ink.b(), c.alpha()]
-        } else {
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        }
-    }).collect()
+    let ink = if luma(ink.r(), ink.g(), ink.b()) < 51 * 256 { egui::Color32::from_rgb(44, 113, 151) } else { ink };
+    pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            let low = luma(c.red(), c.green(), c.blue()) < 51 * 256;
+            if low && c.alpha() != 0 { [ink.r(), ink.g(), ink.b(), c.alpha()] } else { [c.red(), c.green(), c.blue(), c.alpha()] }
+        })
+        .collect()
 }
