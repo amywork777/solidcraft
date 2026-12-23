@@ -723,6 +723,12 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&design, &h.app.session.doc) && h.app.session.undo.len() == undo, "a preview changes nothing");
         assert!(h.app.session.play_preview.is_some() && !h.app.session.drag_moves().is_empty(), "the step is shown");
         assert!(arm_at(&h, end).dist(end) < 1e-9, "the design keeps the arm where it was");
+        assert_eq!(h.call("motion.rest", json!({}))["result"]["rested"], true);
+        h.frames(2);
+        assert!(h.app.session.play_preview.is_none() && h.app.session.drag_moves().is_empty(), "at rest, nothing is shown moved");
+        assert_eq!(h.call("motion.rest", json!({}))["result"]["rested"], false);
+        h.call("engine.execute", json!({"command": "motion.play", "params": {"study": "Swing", "step": 10, "preview": true}}));
+        h.frames(2);
         run(&mut h, "explode.show", json!({"view": "Apart"}));
         h.frames(2);
         assert!(std::sync::Arc::ptr_eq(&design, &h.app.session.doc), "showing the view changes the moves only");
