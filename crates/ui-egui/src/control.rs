@@ -1308,7 +1308,7 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, method: &str, p: &Value, in
         // The solved joint pose the preview shows: what a client follows a joint with (#19437).
         "control.joint_pose" => ok(crate::control_joint_pose::snapshot(app)),
         // The parts go back where the design has them, after `motion.play` showed steps with `preview`.
-        "motion.rest" => ok(json!({"rested": crate::viewport_joint_motions::rest(&mut app.session)})),
+        "motion.rest" => ok(json!({"rested": crate::viewport::joint_motions::rest(&mut app.session)})),
         // What the MCP server bridged to this app shapes its output with (Preferences › AI).
         "mcp.options" => ok(json!({"compact": app.preferences.mcp_compact})),
         "ui.messages" => ok(crate::messages::control(app, p)),
