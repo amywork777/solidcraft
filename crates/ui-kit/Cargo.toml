@@ -36,13 +36,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 web-time = { workspace = true }
+# The blur's frame hook in our own window painter, and drawing a run of a frame (`render_run`).
+solidcraft-window-gpu = { workspace = true }
 # Rasterises the host's icon SVGs at the size they are drawn.
 tiny-skia = { workspace = true }
 image = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# The blur's frame hook in our own window painter, and drawing a run of a frame (`render_run`).
-solidcraft-window-gpu = { workspace = true }
 # Text fields' context menu reads the system clipboard.
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 

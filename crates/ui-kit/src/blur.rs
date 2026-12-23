@@ -31,7 +31,6 @@ pub struct Counters {
 }
 
 impl Counters {
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn clear_live(&mut self) {
         self.live_bytes = 0;
         self.live_textures = 0;
@@ -41,7 +40,6 @@ impl Counters {
     }
 
     /// Add another window's counters, live ones included.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn add(&mut self, other: &Self) {
         self.textures_created += other.textures_created;
         self.buffers_created += other.buffers_created;
@@ -228,67 +226,6 @@ impl Backdrop {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[path = "blur_native.rs"]
 mod implementation;
-#[cfg(not(target_arch = "wasm32"))]
-pub use implementation::*;
-
-#[cfg(target_arch = "wasm32")]
-mod implementation {
-    use super::*;
-    #[derive(Default)]
-    pub struct State {
-        radius: f32,
-    }
-    /// A frame's blur, as the native [`State::begin`] gives it; here there is nothing to end.
-    pub struct Scope;
-    impl State {
-        pub fn install(&mut self, _: &egui_wgpu::RenderState, _: bool) {}
-        pub fn set_radius(&mut self, radius: f32) -> Result<(), &'static str> {
-            self.radius = validate_radius(radius)?;
-            Ok(())
-        }
-        pub fn radius(&self) -> f32 {
-            self.radius
-        }
-        pub fn capability(&self) -> Capability {
-            Capability::Unavailable("web compositor integration unavailable")
-        }
-        pub fn capability_for(&self, _: egui::ViewportId) -> Capability {
-            self.capability()
-        }
-        pub fn counters(&self) -> Counters {
-            Counters::default()
-        }
-        pub fn begin(&mut self, _: &egui::Context) -> Scope {
-            Scope
-        }
-        pub fn set_surface_alpha(&mut self, _: Option<u8>) {}
-        pub fn set_available(&mut self, _: bool) {}
-        pub fn set_tier_cap(&mut self, _: usize) {}
-        pub fn software_adapter(&self) -> bool {
-            false
-        }
-        pub fn painted_frame(&self) -> Option<PaintedFrame> {
-            None
-        }
-    }
-    pub fn enabled() -> bool {
-        false
-    }
-    pub fn panel_fill(fill: Color32) -> Color32 {
-        fill
-    }
-    pub fn wants_backdrop(_: Color32, _: f32, _: bool) -> bool {
-        false
-    }
-    pub fn decorate(_: &Painter, _: Frame, _: Rect, shape: Shape) -> Shape {
-        shape
-    }
-    pub(super) fn mark(_: &Painter, _: Rect, _: egui::CornerRadius) -> Option<Shape> {
-        None
-    }
-}
-#[cfg(target_arch = "wasm32")]
 pub use implementation::*;

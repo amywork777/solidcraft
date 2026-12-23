@@ -44,7 +44,6 @@ mod actions;
 mod assistant;
 mod assistant_entry;
 mod attention;
-#[cfg(not(target_arch = "wasm32"))]
 mod blur_plan;
 mod card;
 mod checks;

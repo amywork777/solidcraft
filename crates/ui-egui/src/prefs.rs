@@ -4362,9 +4362,6 @@ fn blur_availability_for(app: &SolveApp, offered: bool) -> crate::theme_options:
     if app.blur.software_adapter() && capability != crate::blur::Capability::Available {
         return Unavailable("prefs.blur_software");
     }
-    if cfg!(target_arch = "wasm32") {
-        return Unavailable("prefs.blur_web");
-    }
     if reduced == Some(true) {
         return Unavailable("prefs.blur_reduce_transparency");
     }
