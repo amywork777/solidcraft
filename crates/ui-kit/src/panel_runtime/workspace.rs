@@ -3573,7 +3573,11 @@ impl WorkspacePanelHost {
                 item.icon = match registered {
                     Some(entry) => entry.icon.as_str(),
                     None if content_heading.is_some() && action.pressed.is_some() => "",
-                    None => "settings",
+                    None => match action.id.0.as_str() {
+                        "expand-all" => "expand_all",
+                        "collapse-all" => "collapse_all",
+                        _ => "settings",
+                    },
                 }
                 .into();
                 item.checked = action.pressed;
