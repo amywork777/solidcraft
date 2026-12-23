@@ -79,3 +79,6 @@ impl Default for TextOptions {
         }
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+pub use glyph_rasterizer::install_bitmap_painter;

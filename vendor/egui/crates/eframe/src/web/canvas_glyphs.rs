@@ -268,3 +268,49 @@ pub(super) fn glyph_rasterizer() -> GlyphRasterizer {
         })
     })
 }
+
+/// Paint the browser face at the atlas's physical scale. Centre its natural
+/// advance under the native pen so widths, caret positions and clipping stay put.
+pub(super) fn paint_studio_glyph(
+    character: char,
+    size: f32,
+    weight: f32,
+    native_advance: f32,
+    subpixel_offset: f32,
+) -> Option<GlyphBitmap> {
+    if character.is_whitespace() || character.is_control() || native_advance <= 0.0 {
+        return None;
+    }
+    let window = web_sys::window()?;
+    let root = window.document()?.document_element()?;
+    let family = root.get_attribute("data-studio-canvas-font")?;
+    let font = format!("{weight:.0} {size}px {family}");
+    CANVAS_GLYPHS.with(|state| {
+        let mut state = state.borrow_mut();
+        if state.is_none() {
+            *state = CanvasGlyphs::new();
+        }
+        let state = state.as_mut()?;
+        let text = character.to_string();
+        state.context.set_font(&font);
+        let advance = state.context.measure_text(&text).ok()?.width() as f32;
+        let offset = subpixel_offset + (native_advance - advance) * 0.5;
+        let integral = offset.floor();
+        let fractional = offset - integral;
+        let drawn = state.draw(&text, &font, "white", fractional)?;
+        if state.is_tofu(&drawn, &font, fractional) {
+            return None;
+        }
+        Some(GlyphBitmap {
+            image: ColorImage::from_rgba_unmultiplied(
+                [drawn.width as usize, drawn.height as usize],
+                &drawn.rgba,
+            ),
+            offset_px: vec2(
+                integral - (drawn.left + PADDING) as f32,
+                -(drawn.ascent + PADDING) as f32,
+            ),
+            is_color: false,
+        })
+    })
+}

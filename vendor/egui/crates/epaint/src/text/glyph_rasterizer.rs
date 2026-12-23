@@ -5,6 +5,24 @@ use crate::{
     text::{FontFamily, FontPriority},
 };
 
+/// A paint-only replacement for an installed glyph. The returned bitmap
+/// supplies ink and bearings. Layout continues to use the installed advance.
+#[cfg(target_arch = "wasm32")]
+type BitmapPainter = fn(char, f32, f32, f32, f32) -> Option<GlyphBitmap>;
+
+#[cfg(target_arch = "wasm32")]
+static BITMAP_PAINTER: std::sync::OnceLock<BitmapPainter> = std::sync::OnceLock::new();
+
+#[cfg(target_arch = "wasm32")]
+pub fn install_bitmap_painter(painter: BitmapPainter) {
+    let _ = BITMAP_PAINTER.set(painter);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn bitmap_painter() -> Option<BitmapPainter> {
+    BITMAP_PAINTER.get().copied()
+}
+
 /// Input to a [`GlyphRasterizer`].
 pub struct GlyphRasterizerRequest<'a> {
     /// The grapheme cluster to rasterize.

@@ -338,6 +338,8 @@ pub struct FontFace {
     /// Only depends on the font's charmap + `FontTweak`. A miss means the char
     /// is not in this face's repertoire and the fallback chain should be tried.
     glyph_id_cache: HashMap<char, GlyphIdResolution>,
+    #[cfg(target_arch = "wasm32")]
+    bitmap_characters: Option<HashMap<GlyphId, char>>,
 
     /// Location-dependent: `(char, LocationHash) → unscaled advance width`.
     ///
@@ -418,6 +420,8 @@ impl FontFace {
             subpixel_binning,
             shaper_data,
             glyph_id_cache: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            bitmap_characters: None,
             advance_width_cache: Default::default(),
         })
     }
@@ -669,8 +673,31 @@ impl FontFace {
         bin: SubpixelBin,
     ) -> Option<GlyphBitmap> {
         let hinting_target = self.tweak.hinting_target.into();
-        self.font
-            .rasterize_glyph(metrics, glyph_id, bin, hinting_target)
+        let bitmap = self.font.rasterize_glyph(metrics, glyph_id, bin, hinting_target)?;
+        #[cfg(target_arch = "wasm32")]
+        if !bitmap.is_color
+            && let Some(paint) = super::glyph_rasterizer::bitmap_painter()
+        {
+            let characters = self.bitmap_characters.get_or_insert_with(|| {
+                let mut characters = HashMap::default();
+                for (codepoint, id) in self.font.borrow_dependent().charmap.mappings() {
+                    if let Some(character) = char::from_u32(codepoint) {
+                        characters.entry(id).or_insert(character);
+                    }
+                }
+                characters
+            });
+            if let Some(&character) = characters.get(&glyph_id) {
+                let weight = self.tweak.coords.as_ref().iter()
+                    .find_map(|(tag, weight)| (tag == &font_types::Tag::new(b"wght")).then_some(*weight))
+                    .unwrap_or(400.0);
+                let advance = self.advance_width_unscaled(character, metrics) * metrics.px_scale_factor;
+                if let Some(replacement) = paint(character, metrics.scale, weight, advance, bin.as_float()) {
+                    return Some(replacement);
+                }
+            }
+        }
+        Some(bitmap)
     }
 }
 
