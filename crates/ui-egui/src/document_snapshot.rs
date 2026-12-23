@@ -45,16 +45,32 @@ pub(crate) fn export(app: &mut SolveApp, p: &Value) -> Result<Value, String> {
     if revision != app.session.design_revision() || app.session.is_dirty() {
         return Err("snapshot requires the acknowledged native revision".into());
     }
-    if app.session.model.checking_features() || app.session.model.results.iter().any(|r| r.error.is_some()) {
+    write(&app.session, key)
+}
+
+fn write(session: &Session, key: &str) -> Result<Value, String> {
+    if session.model.checking_features() || session.model.results.iter().any(|r| r.error.is_some()) {
         return Err("snapshot requires a completed, successful evaluation".into());
     }
-    let saved = app.session.model.saved_if_checked(&app.session.doc).ok_or("native model cache is not ready")?;
-    let bytes =
-        io::write_design_container_with_cache(&app.session.doc, io::DesignCompression::Fast, None, Some(&saved)).map_err(|e| e.to_string())?;
+    let saved = session.model.saved_if_checked(&session.doc).ok_or("native model cache is not ready")?;
+    let bytes = io::write_design_container_with_cache(&session.doc, io::DesignCompression::Fast, None, Some(&saved)).map_err(|e| e.to_string())?;
     if bytes.len() > MAX_BYTES {
         return Err("snapshot exceeds size limit".into());
     }
     Ok(json!({"format": FORMAT, "source_key": key, "bytes": bytes.len(), "data": base64_encode(&bytes)}))
+}
+
+/// Evaluates a design with no app around it, for a host that runs this in a worker while the
+/// window keeps showing the last model. The reply is what `document.snapshot.import` takes.
+pub fn evaluate(p: &Value) -> Result<Value, String> {
+    let key = source_key(p)?;
+    let text = p.get("text").and_then(Value::as_str).ok_or("missing `text` (the design's JSON)")?;
+    let mut doc = io::read_design(text.as_bytes()).map_err(|e| e.to_string())?;
+    if let Some(name) = p.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+        doc.name = name.to_string();
+    }
+    doc.print_faces.clear();
+    write(&Session::opened(doc, None), key)
 }
 
 pub(crate) fn import(app: &mut SolveApp, p: &Value) -> Result<Value, String> {
@@ -104,6 +120,13 @@ mod tests {
         assert_eq!(restored.session.doc.features.len(), app.session.doc.features.len());
         assert_eq!(restored.session.model.results.len(), app.session.model.results.len());
         assert!(!restored.session.is_dirty());
+        // The same design evaluated with no app opens as the same model.
+        let text = crate::documents::export(&mut app).unwrap()["text"].clone();
+        let worked = evaluate(&json!({"source_key": key, "name": "Plate", "text": text})).unwrap();
+        let mut swapped = SolveApp::new(Session::default(), Default::default());
+        assert_eq!(import(&mut swapped, &json!({"source_key": key, "snapshot": worked})).unwrap()["errors"], 0);
+        assert_eq!(swapped.session.doc.name, "Plate");
+        assert_eq!(swapped.session.model.results.len(), app.session.model.results.len());
     }
 
     #[test]

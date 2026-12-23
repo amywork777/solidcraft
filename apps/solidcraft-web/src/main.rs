@@ -2245,3 +2245,13 @@ pub fn studio_toolbar_icon(name: &str, dark: bool, size: u32) -> Vec<u8> {
         })
         .collect()
 }
+
+/// Evaluates a design in a worker that runs this same wasm, so the page never stops for it.
+/// Takes and returns JSON text ([`solidcraft_ui_egui::document_snapshot::evaluate`]).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn studio_evaluate(request: &str) -> Result<String, wasm_bindgen::JsValue> {
+    let request = serde_json::from_str(request).map_err(|e| js_sys::Error::new(&e.to_string()))?;
+    let reply = solidcraft_ui_egui::document_snapshot::evaluate(&request).map_err(|e| js_sys::Error::new(&e))?;
+    Ok(reply.to_string())
+}
