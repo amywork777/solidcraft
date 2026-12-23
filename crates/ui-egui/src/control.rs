@@ -1311,6 +1311,16 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, method: &str, p: &Value, in
         "mcp.options" => ok(json!({"compact": app.preferences.mcp_compact})),
         "ui.messages" => ok(crate::messages::control(app, p)),
         "ui.inspect" => ui_inspect(app),
+        "ui.studioRibbon" if app.embed_editor => {
+            if let Some(hidden) = p.get("hidden").and_then(Value::as_bool) {
+                app.studio_hide_ribbon = hidden;
+                app.ui.ribbon_open = false;
+                if hidden {
+                    app.shell.ribbon_overlay = None;
+                }
+            }
+            ok(json!({"hidden": app.studio_hide_ribbon}))
+        }
         "ui.describe" => with(p, |q| wrap(app.describe_modules(ctx, q))),
         "ui.file" => with(p, |q| ui_file(app, q)),
         "ui.documents" => {
