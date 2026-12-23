@@ -53,6 +53,15 @@ fn a_rigid_joint_draws_a_square_and_a_moving_joint_its_axis() {
 }
 
 #[test]
+fn a_clean_window_draws_no_glyphs() {
+    let mut h = harness();
+    h.app.run("tab.window.clean", json!({"window": 0, "on": true})).unwrap();
+    assert!(plan_at(&mut h, 120.0).is_empty());
+    h.app.run("tab.window.clean", json!({"window": 0, "on": false})).unwrap();
+    assert_eq!(plan_at(&mut h, 120.0).len(), 2);
+}
+
+#[test]
 fn hovering_a_glyph_names_its_joint_and_type() {
     let mut h = harness();
     let (hinge, glue) = (id(&h, "Hinge"), id(&h, "Glue"));

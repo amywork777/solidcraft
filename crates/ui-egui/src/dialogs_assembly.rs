@@ -5614,7 +5614,8 @@ pub(crate) struct JointGlyph {
 pub(crate) fn joint_glyph_plan(app: &SolveApp, proj: &Proj) -> Vec<JointGlyph> {
     // Sizing joint markers needs the bounds of every occurrence. Wait until
     // the editable design lands so this draw never tessellates pending parts.
-    if crate::file_load::browser_preview(app) {
+    // A clean window is the model alone.
+    if crate::file_load::browser_preview(app) || crate::view_windows::is_clean(app) {
         return Vec::new();
     }
     let drawn = drawn_joints(app);
