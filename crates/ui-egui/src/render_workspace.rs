@@ -1064,6 +1064,10 @@ pub fn sync_backend(app: &mut SolveApp) {
     }
 }
 
+/// How long a cooperative render works in each frame: long enough to be most of it, short
+/// enough that the progress bar moves and Cancel answers.
+const COOPERATIVE_FRAME: std::time::Duration = std::time::Duration::from_millis(24);
+
 /// Cooperative work belongs to the frame loop, never to a status/control request. Keep
 /// scheduling frames even after leaving Render so a browser job can finish in Design.
 pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
@@ -1083,7 +1087,15 @@ pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     if let Some(host) = &app.render_workspace.image_host {
-        match host.pump(1024) {
+        // One slice a frame leaves a browser idle for most of a render.
+        let began = web_time::Instant::now();
+        let more = loop {
+            match host.pump(1024) {
+                Ok(true) if began.elapsed() < COOPERATIVE_FRAME => {}
+                other => break other,
+            }
+        };
+        match more {
             Ok(true) => ctx.request_repaint(),
             Ok(false) => {}
             Err(e) => app.set_status(e.to_string(), true),
