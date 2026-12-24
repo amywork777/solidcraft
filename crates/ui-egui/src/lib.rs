@@ -146,6 +146,7 @@ mod finish_field;
 mod font_literals_tests;
 pub mod fonts;
 pub mod forms_prototype;
+mod studio_preview;
 pub use solidcraft_ui_kit::frame;
 pub mod frame_rate;
 pub mod gizmo;
@@ -985,6 +986,8 @@ pub struct SolveApp {
     /// design through `document.export` / `document.import`.
     pub embed_editor: bool,
     pub(crate) studio_hide_ribbon: bool,
+    /// The part as Studio meshed it, shown until its design is worked out (`studio_preview`).
+    pub(crate) studio_preview: Option<std::sync::Arc<solidcraft_engine::doc::ModelState>>,
     pub session: Session,
     pub ui: UiState,
     pub(crate) shell: shell::State,
@@ -1800,6 +1803,7 @@ impl SolveApp {
             embedded: false,
             embed_editor: false,
             studio_hide_ribbon: false,
+            studio_preview: None,
             home: home::HomeState::default(),
             parts_library: parts_library::LibraryState::default(),
             space_mouse: Default::default(),

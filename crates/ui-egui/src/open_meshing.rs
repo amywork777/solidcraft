@@ -337,6 +337,9 @@ pub(crate) fn still_world(app: &SolveApp) -> std::sync::Arc<solidcraft_engine::d
 /// far (the picture grows a few times a second), then all of them, in the order they came, until
 /// the design changes; otherwise the session's ([`session_world`]).
 pub(crate) fn shown_world(app: &SolveApp) -> Arc<ModelState> {
+    if let Some(w) = &app.studio_preview {
+        return w.clone();
+    }
     // A joint drag drawn by moving its bodies shows the world it began on, they moved on the GPU.
     if let Some(w) = crate::viewport::joint_motions::world(app) {
         return w;

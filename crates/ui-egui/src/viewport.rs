@@ -1315,6 +1315,9 @@ pub(crate) const LOST_SOURCE_RING: f32 = 7.0;
 /// What Home, Fit and the orbit pivot frame: the bodies and sketches shown now, where they are
 /// now (see [`solidcraft_engine::view::bounds`]).
 pub fn view_bounds(app: &SolveApp) -> solidcraft_engine::geom::Aabb3 {
+    if let Some(shown) = crate::studio_preview::bounds(app) {
+        return shown;
+    }
     // Bodies still being meshed after an open frame the view by their outlines.
     // A model that cannot be placed shows no placed bodies (see `open_meshing::session_world`).
     if crate::open_meshing::framing(app) {
