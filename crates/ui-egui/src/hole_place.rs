@@ -37,6 +37,19 @@ use crate::selection::same_item;
 use crate::viewport::{Hit, Proj};
 use solidcraft_theme::Tokens;
 
+/// Where a pick on a curved face lies on the exact face, as a hole's `position`. The pick itself is
+/// on a display facet, which on a round of a few millimetres can be further inside the material
+/// than the engine takes for the face. None on a flat face, whose facets are the face.
+pub(crate) fn on_curved_face(s: &Session, pick: &Sel) -> Option<serde_json::Value> {
+    let Sel::Face { body, index, .. } = pick else { return None };
+    let world = crate::open_meshing::session_world(s);
+    let b = &world.body(body)?.body;
+    if b.is_mesh() || *index >= b.face_count() || b.planar_face(*index).is_some() {
+        return None;
+    }
+    crate::dialogs::transform_face::pick_point(s, pick).map(|p| serde_json::json!([p.x, p.y, p.z]))
+}
+
 /// How near (screen points) a pick must come to a snap point to take it.
 pub(crate) const POINT_REACH: f32 = 10.0;
 /// How near a pick must come to a round edge to take its centre.
