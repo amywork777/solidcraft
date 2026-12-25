@@ -304,7 +304,12 @@ impl GlyphAtlas {
         let allocation = *outline_glyphs.entry(key).or_insert_with(|| {
             face.rasterize_glyph(metrics, glyph_id, bin)
                 .and_then(|bitmap| {
-                    let transfer = Self::transfer_function(atlas, bitmap.is_color);
+                    // The host page's glyphs carry the browser's own edge weights already.
+                    let transfer = if super::glyph_rasterizer::browser_text_installed() {
+                        FontColorTransferFunction::Off
+                    } else {
+                        Self::transfer_function(atlas, bitmap.is_color)
+                    };
                     let mut uv_rect =
                         Self::allocate_bitmap(atlas, &bitmap, metrics.pixels_per_point, transfer)?;
                     uv_rect.offset.y += metrics.y_offset_in_points;

@@ -270,6 +270,8 @@ impl Tokens {
             selected_ink: Color32::from_rgb(26, 80, 127),
             selected_bg: Color32::from_rgb(232, 241, 250),
             card_fill: Color32::from_rgba_unmultiplied_const(255, 255, 255, 153),
+            side_panel: Color32::TRANSPARENT,
+            drawing_stage: Color32::TRANSPARENT,
             figure_ground: Color32::from_rgb(247, 248, 250),
             figure_line: Color32::from_rgb(111, 124, 143),
             figure_highlight: Color32::WHITE,

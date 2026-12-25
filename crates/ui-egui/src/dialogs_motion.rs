@@ -186,6 +186,8 @@ pub enum Mo {
     Explode {
         name: String,
         scale: f64,
+        /// Where each occurrence goes at full scale, when the host says; else away from the middle.
+        moves: Vec<(u64, [f64; 3])>,
         preview: Option<Box<ExplodePreview>>,
         saved: Option<BTreeMap<u64, Mat>>,
         /// The exploded view's placements shown before the dialog showed anything.
@@ -656,9 +658,10 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 SelInput::new("Against", BODIES, true),
             ],
         ),
-        "explode.create" => {
-            (Mo::Explode { name: n("Exploded View", "explode.list"), scale: 1.0, preview: None, saved: None, shown: None, error: None }, vec![])
-        }
+        "explode.create" => (
+            Mo::Explode { name: n("Exploded View", "explode.list"), scale: 1.0, moves: vec![], preview: None, saved: None, shown: None, error: None },
+            vec![],
+        ),
         "config.table" | "config.configure" => (Mo::Configurations { new_row: String::new(), error: None, rule_editor: Default::default() }, vec![]),
         _ => return None,
     };
@@ -764,6 +767,31 @@ pub fn preset(s: &Session, k: &mut Mo, p: &Value) -> Result<(), String> {
     (*study, *name, *steps, *tracks, *configs, *params, *shown) = (Some(id.to_string()), n, st, t, c, pk, None);
     preview.clear();
     Ok(())
+}
+
+/// What the Exploded View dialog opens on when `ui.start` passes `params`: `moves`, each part's way
+/// out at full scale, as `explode.create` takes them.
+pub fn preset_explode(k: &mut Mo, p: &Value) -> Result<(), String> {
+    let Mo::Explode { moves, .. } = k else { return Err("not an Exploded View dialog".into()) };
+    let list = p.get("moves").and_then(Value::as_array).ok_or("Exploded View takes moves")?;
+    *moves = list
+        .iter()
+        .map(|m| {
+            let to = m["translate"].as_array().filter(|t| t.len() == 3)?;
+            Some((m["occurrence"].as_u64()?, [to[0].as_f64()?, to[1].as_f64()?, to[2].as_f64()?]))
+        })
+        .collect::<Option<_>>()
+        .ok_or("each move needs an occurrence's id and translate: [x, y, z]")?;
+    Ok(())
+}
+
+/// What `explode.create` takes for the view the dialog shows.
+fn explode_params(name: &str, scale: f64, moves: &[(u64, [f64; 3])]) -> Value {
+    if moves.is_empty() {
+        return json!({"name": name, "scale": scale});
+    }
+    let moves: Vec<Value> = moves.iter().map(|(o, t)| json!({"occurrence": o, "translate": t.map(|x| x * scale)})).collect();
+    json!({"name": name, "moves": moves})
 }
 
 /// What the study command's parameters were last made from: the dialog's inputs and the design.
@@ -1221,9 +1249,9 @@ pub fn scratch_study(sc: &mut Session, params: &Value) -> Result<Value, String> 
 }
 
 /// The explosion at `scale`, computed on a scratch copy.
-fn explode_pose(app: &SolveApp, scale: f64) -> Result<BTreeMap<u64, Mat>, String> {
+fn explode_pose(app: &SolveApp, scale: f64, moves: &[(u64, [f64; 3])]) -> Result<BTreeMap<u64, Mat>, String> {
     let mut sc = app.session.scratch();
-    sc.execute("explode.create", &json!({"name": "__preview", "scale": scale})).map_err(|e| e.to_string())?;
+    sc.execute("explode.create", &explode_params("__preview", scale, moves)).map_err(|e| e.to_string())?;
     sc.execute("explode.show", &json!({ "view": "__preview" })).map_err(|e| e.to_string())?;
     Ok(sc.pending_moves.clone())
 }
@@ -1231,6 +1259,7 @@ fn explode_pose(app: &SolveApp, scale: f64) -> Result<BTreeMap<u64, Mat>, String
 fn preview_explode(
     app: &mut SolveApp,
     scale: f64,
+    ways: &[(u64, [f64; 3])],
     preview: &mut Option<Box<ExplodePreview>>,
     saved: &mut Option<BTreeMap<u64, Mat>>,
     error: &mut Option<String>,
@@ -1245,9 +1274,9 @@ fn preview_explode(
     if preview.attempted_scale == Some(key) {
         return;
     }
-    let moves = if s.command_check().is_some() {
+    let moves = if s.command_check().is_some() || !ways.is_empty() {
         // A host can check the parameters of both commands, including each requested scale.
-        explode_pose(app, scale)
+        explode_pose(app, scale, ways)
     } else {
         match &preview.layout {
             Some(layout) => layout.placements(scale),
@@ -1390,7 +1419,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Mo, inputs: &m
             }
         }
         Mo::MotionStudy { .. } => enter = motion_study_rows(app, host, k, inputs),
-        Mo::Explode { name, scale, preview, saved, shown, error } => {
+        Mo::Explode { name, scale, moves, preview, saved, shown, error } => {
             host.show([
                 Field::text("explode_name", "Name", name, ""),
                 Field::numeric("explode_scale", Numeric::Continuous("Explode", scale, 0.0..=2.0)),
@@ -1400,7 +1429,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Mo, inputs: &m
             if saved.is_none() {
                 *shown = Some(app.session.exploded.clone());
             }
-            preview_explode(app, *scale, preview, saved, error);
+            preview_explode(app, *scale, moves, preview, saved, error);
             if revision != app.session.revision {
                 host.request_frame_after(std::time::Duration::ZERO);
             }
@@ -1729,8 +1758,8 @@ pub fn commands(app: &SolveApp, k: &Mo, inputs: &[SelInput]) -> Result<Vec<(Stri
         Mo::MotionStudy { name, study, steps, tracks, configs, params, .. } => {
             vec![("motion.study".into(), study_params(&app.session, name, study.as_deref(), steps, tracks, configs, params)?)]
         }
-        Mo::Explode { name, scale, .. } => {
-            vec![("explode.create".into(), json!({"name": name, "scale": scale})), ("explode.show".into(), json!({ "view": name }))]
+        Mo::Explode { name, scale, moves, .. } => {
+            vec![("explode.create".into(), explode_params(name, *scale, moves)), ("explode.show".into(), json!({ "view": name }))]
         }
         Mo::Configurations { .. } => Vec::new(),
     })
@@ -2144,7 +2173,7 @@ mod tests {
                     preview: Box::default(),
                 }
             } else {
-                Mo::Explode { name: "E".into(), scale: 1.0, preview: None, saved, shown: None, error: None }
+                Mo::Explode { name: "E".into(), scale: 1.0, moves: vec![], preview: None, saved, shown: None, error: None }
             };
             let mut d = Dialog::new(Kind::Motion(mo), vec![]);
             closed(&mut app, &mut d, applied);
@@ -2194,19 +2223,35 @@ mod tests {
     }
 
     #[test]
+    fn exploded_view_takes_each_part_the_way_the_host_says() {
+        let mut h = crate::scenario::Harness::new();
+        let [_, right] = add_explode_parts(&mut h.app);
+        h.app.start("explode.create");
+        let Kind::Motion(k) = &mut h.app.dialog.as_mut().unwrap().kind else { panic!("the explode dialog") };
+        assert!(preset_explode(k, &json!({"moves": [{"occurrence": right}]})).is_err());
+        preset_explode(k, &json!({"moves": [{"occurrence": right, "translate": [0, 0, 40]}]})).unwrap();
+        let Mo::Explode { scale, .. } = k else { panic!("the explode dialog") };
+        *scale = 0.5;
+        h.frame();
+        assert_eq!(h.app.session.pending_moves.len(), 1);
+        let shown = h.app.session.pending_moves[&right];
+        assert_eq!([shown[3][0], shown[3][2]], [0.0, 20.0]);
+    }
+
+    #[test]
     fn exploded_view_slider_checks_both_commands_and_retries_when_the_scale_changes() {
         let mut h = crate::scenario::Harness::new();
         let app = &mut h.app;
         add_explode_parts(app);
         app.session.set_command_check(Some(Arc::new(|id, _, _| if id == "explode.show" { Err("temporary refusal".into()) } else { Ok(()) })));
         let (mut preview, mut saved, mut error) = (None, None, None);
-        preview_explode(app, 1.0, &mut preview, &mut saved, &mut error);
+        preview_explode(app, 1.0, &[], &mut preview, &mut saved, &mut error);
         assert_eq!(error.as_deref(), Some("temporary refusal"));
 
         app.session.set_command_check(None);
-        preview_explode(app, 1.0, &mut preview, &mut saved, &mut error);
+        preview_explode(app, 1.0, &[], &mut preview, &mut saved, &mut error);
         assert!(error.is_some() && app.session.pending_moves.is_empty());
-        preview_explode(app, 0.5, &mut preview, &mut saved, &mut error);
+        preview_explode(app, 0.5, &[], &mut preview, &mut saved, &mut error);
         assert!(error.is_none());
         assert_eq!(app.session.pending_moves.len(), 2);
     }

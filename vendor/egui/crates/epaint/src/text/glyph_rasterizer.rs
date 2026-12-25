@@ -5,6 +5,52 @@ use crate::{
     text::{FontFamily, FontPriority},
 };
 
+/// The host page's own font, standing in for the installed proportional faces: it measures and
+/// draws text as the page around the canvas does. All sizes are in points.
+#[cfg(target_arch = "wasm32")]
+pub struct BrowserText {
+    /// Advance of `text` in points, kerned against the character after it. `None` keeps the
+    /// installed face's advance.
+    pub advance: fn(text: &str, next: Option<char>, font_size: f32, weight: f32) -> Option<f32>,
+
+    /// Ink and bearings of one character in physical pixels. `None` keeps the installed glyph.
+    pub paint: fn(BrowserGlyph) -> Option<GlyphBitmap>,
+}
+
+/// One character for [`BrowserText::paint`].
+#[cfg(target_arch = "wasm32")]
+pub struct BrowserGlyph {
+    pub character: char,
+    pub font_size: f32,
+    pub weight: f32,
+    pub pixels_per_point: f32,
+    pub subpixel_offset_px: f32,
+
+    /// The cell of a fixed-pitch face in physical pixels, which the ink is centred in.
+    pub cell_px: Option<f32>,
+}
+
+#[cfg(target_arch = "wasm32")]
+static BROWSER_TEXT: std::sync::OnceLock<BrowserText> = std::sync::OnceLock::new();
+
+#[cfg(target_arch = "wasm32")]
+pub fn install_browser_text(text: BrowserText) {
+    let _ = BROWSER_TEXT.set(text);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn browser_text() -> Option<&'static BrowserText> {
+    BROWSER_TEXT.get()
+}
+
+/// Whether the host page's font draws the installed faces' text.
+pub(super) fn browser_text_installed() -> bool {
+    core::cfg_select! {
+        target_arch = "wasm32" => { browser_text().is_some() }
+        _ => { false }
+    }
+}
+
 /// Input to a [`GlyphRasterizer`].
 pub struct GlyphRasterizerRequest<'a> {
     /// The grapheme cluster to rasterize.

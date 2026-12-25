@@ -38,10 +38,13 @@ struct CanvasGlyphs {
     canvas: HtmlCanvasElement,
     context: CanvasRenderingContext2d,
 
-    /// What the browser draws for a missing glyph, per `(font, subpixel offset)`.
+    /// What the browser draws for a missing glyph, per `(font, subpixel offset, scale)`.
     ///
     /// `None` if the browser draws nothing.
-    tofu_cache: HashMap<(String, u32), Option<Drawn>>,
+    tofu_cache: HashMap<(String, u32, u64), Option<Drawn>>,
+
+    /// Advances in the page's font per `(text, next character, size, weight)`.
+    advances: HashMap<(String, Option<char>, u32, u32), Option<f32>>,
 }
 
 impl CanvasGlyphs {
@@ -52,6 +55,9 @@ impl CanvasGlyphs {
             .ok()?
             .dyn_into::<HtmlCanvasElement>()
             .ok()?;
+        // Canvas text takes its font smoothing from the page only while the canvas is part of it.
+        canvas.set_attribute("style", "display: none").ok()?;
+        document.body()?.append_child(&canvas).ok()?;
         let context = canvas
             .get_context("2d")
             .ok()??
@@ -61,6 +67,7 @@ impl CanvasGlyphs {
             canvas,
             context,
             tofu_cache: Default::default(),
+            advances: Default::default(),
         })
     }
 
@@ -86,16 +93,16 @@ impl CanvasGlyphs {
 
         // White, like egui's own glyph rasterizer: the atlas stores coverage,
         // and the tessellator multiplies it with the text color.
-        let white = self.draw(cluster, &font, "white", *subpixel_offset_px)?;
+        let white = self.draw(cluster, &font, "white", *subpixel_offset_px, 1.0)?;
 
-        if self.is_tofu(&white, &font, *subpixel_offset_px) {
+        if self.is_tofu(&white, &font, *subpixel_offset_px, 1.0) {
             return None; // Let egui draw its own replacement glyph instead.
         }
 
         // Is this a monochrome glyph (to be tinted by the text color) or a color emoji (not)?
         // Monochrome glyphs take the fill color, color glyphs ignore it,
         // so we draw twice and see if the fill color made a difference.
-        let black = self.draw(cluster, &font, "black", *subpixel_offset_px)?;
+        let black = self.draw(cluster, &font, "black", *subpixel_offset_px, 1.0)?;
         let is_color = is_color(cluster, &white, &black);
 
         let Drawn {
@@ -123,13 +130,23 @@ impl CanvasGlyphs {
     ///
     /// Browsers draw a box for glyphs they lack, and `measureText` reports
     /// a width for it, so the only way to tell is to compare pixels.
-    fn is_tofu(&mut self, drawn: &Drawn, font: &str, subpixel_offset_px: f32) -> bool {
+    fn is_tofu(
+        &mut self,
+        drawn: &Drawn,
+        font: &str,
+        subpixel_offset_px: f32,
+        scale: f64,
+    ) -> bool {
         /// An unassigned code point, so no font has a glyph for it.
         const MISSING_GLYPH: &str = "\u{0378}";
 
-        let key = (font.to_owned(), subpixel_offset_px.to_bits());
+        let key = (
+            font.to_owned(),
+            subpixel_offset_px.to_bits(),
+            scale.to_bits(),
+        );
         if !self.tofu_cache.contains_key(&key) {
-            let tofu = self.draw(MISSING_GLYPH, font, "white", subpixel_offset_px);
+            let tofu = self.draw(MISSING_GLYPH, font, "white", subpixel_offset_px, scale);
             self.tofu_cache.insert(key.clone(), tofu);
         }
 
@@ -141,21 +158,23 @@ impl CanvasGlyphs {
             })
     }
 
-    /// Draw `text` with the given CSS `font` and `fill_style` and read back the pixels.
+    /// Draw `text` with the given CSS `font` and `fill_style`, `scale` pixels to the CSS pixel, and
+    /// read back the pixels.
     fn draw(
         &self,
         text: &str,
         font: &str,
         fill_style: &str,
         subpixel_offset_px: f32,
+        scale: f64,
     ) -> Option<Drawn> {
         self.context.set_font(font);
         self.context.set_text_baseline("alphabetic");
         let metrics = self.context.measure_text(text).ok()?;
-        let left = metrics.actual_bounding_box_left();
-        let ascent = metrics.actual_bounding_box_ascent();
-        let right = metrics.actual_bounding_box_right();
-        let descent = metrics.actual_bounding_box_descent();
+        let left = metrics.actual_bounding_box_left() * scale;
+        let ascent = metrics.actual_bounding_box_ascent() * scale;
+        let right = metrics.actual_bounding_box_right() * scale;
+        let descent = metrics.actual_bounding_box_descent() * scale;
 
         let width = (left + right + 2.0 * PADDING).ceil().max(1.0) as u32;
         let height = (ascent + descent + 2.0 * PADDING).ceil().max(1.0) as u32;
@@ -177,12 +196,17 @@ impl CanvasGlyphs {
         self.context.set_fill_style_str(fill_style);
         // Canvas positions text by its baseline, while the image starts at its top-left.
         self.context
-            .fill_text(
-                text,
-                PADDING + left + subpixel_offset_px as f64,
-                PADDING + ascent,
-            )
+            .set_transform(scale, 0.0, 0.0, scale, 0.0, 0.0)
             .ok()?;
+        let filled = self.context.fill_text(
+            text,
+            (PADDING + left + subpixel_offset_px as f64) / scale,
+            (PADDING + ascent) / scale,
+        );
+        self.context
+            .set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+            .ok()?;
+        filled.ok()?;
 
         // `web-sys` changes the signature of `get_image_data` based on `web_sys_unstable_apis`,
         // so we need to call it differently depending on that cfg.
@@ -202,7 +226,7 @@ impl CanvasGlyphs {
             height,
             left,
             ascent,
-            advance: metrics.width(),
+            advance: metrics.width() * scale,
         })
     }
 }
@@ -265,6 +289,110 @@ pub(super) fn glyph_rasterizer() -> GlyphRasterizer {
                 *glyphs = CanvasGlyphs::new();
             }
             glyphs.as_mut()?.rasterize(request)
+        })
+    })
+}
+
+/// The CSS font of the page around the canvas, in points: the context is scaled to physical
+/// pixels, so the browser picks the same optical size and tracking as for the page's own text.
+fn page_font(size: f32, weight: f32) -> Option<String> {
+    let root = web_sys::window()?.document()?.document_element()?;
+    let family = root.get_attribute("data-studio-canvas-font")?;
+    Some(format!("{weight:.0} {size}px {family}"))
+}
+
+fn with_glyphs<R>(run: impl FnOnce(&mut CanvasGlyphs) -> Option<R>) -> Option<R> {
+    CANVAS_GLYPHS.with(|state| {
+        let mut state = state.borrow_mut();
+        if state.is_none() {
+            *state = CanvasGlyphs::new();
+        }
+        run(state.as_mut()?)
+    })
+}
+
+/// Advance of `text` in points in the page's font, kerned against `next`.
+pub(super) fn page_font_advance(
+    text: &str,
+    next: Option<char>,
+    size: f32,
+    weight: f32,
+) -> Option<f32> {
+    /// Far more than the distinct pairs of any real interface.
+    const MAX_ADVANCES: usize = 16_384;
+
+    let private_use = |c: char| matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..);
+    if text.chars().any(|c| c.is_control() || private_use(c)) {
+        return None;
+    }
+    let next = next.filter(|c| !c.is_whitespace() && !c.is_control() && !private_use(*c));
+    let key = (text.to_owned(), next, size.to_bits(), weight.to_bits());
+    with_glyphs(|glyphs| {
+        if let Some(advance) = glyphs.advances.get(&key) {
+            return *advance;
+        }
+        let font = page_font(size, weight)?;
+        glyphs.context.set_font(&font);
+        let width = |text: &str| Some(glyphs.context.measure_text(text).ok()?.width());
+        let advance = match next {
+            Some(next) => width(&format!("{text}{next}"))? - width(&next.to_string())?,
+            None => width(text)?,
+        };
+        let drawable = text.trim().is_empty()
+            || glyphs
+                .draw(text, &font, "white", 0.0, 1.0)
+                .is_some_and(|drawn| !glyphs.is_tofu(&drawn, &font, 0.0, 1.0));
+        let advance = (drawable && advance.is_finite() && advance > 0.0).then_some(advance as f32);
+        if glyphs.advances.len() >= MAX_ADVANCES {
+            glyphs.advances.clear();
+        }
+        glyphs.advances.insert(key, advance);
+        advance
+    })
+}
+
+/// Draw one character in the page's font, at the pen, or centred in a fixed-pitch cell.
+pub(super) fn paint_page_font(glyph: egui::epaint::text::BrowserGlyph) -> Option<GlyphBitmap> {
+    let egui::epaint::text::BrowserGlyph {
+        character,
+        font_size,
+        weight,
+        pixels_per_point,
+        subpixel_offset_px,
+        cell_px,
+    } = glyph;
+    if character.is_whitespace() || character.is_control() {
+        return None;
+    }
+    let font = page_font(font_size, weight)?;
+    let scale = f64::from(pixels_per_point);
+    with_glyphs(|glyphs| {
+        let text = character.to_string();
+        let mut offset = subpixel_offset_px;
+        glyphs.context.set_font(&font);
+        let advance = glyphs.context.measure_text(&text).ok()?.width() as f32;
+        if advance <= 0.0 || cell_px.is_some_and(|cell| cell <= 0.0) {
+            return None; // A combining mark, or a face without letters.
+        }
+        if let Some(cell) = cell_px {
+            offset += (cell - advance * pixels_per_point) * 0.5;
+        }
+        let integral = offset.floor();
+        let fractional = offset - integral;
+        let drawn = glyphs.draw(&text, &font, "white", fractional, scale)?;
+        if glyphs.is_tofu(&drawn, &font, fractional, scale) {
+            return None;
+        }
+        Some(GlyphBitmap {
+            image: ColorImage::from_rgba_unmultiplied(
+                [drawn.width as usize, drawn.height as usize],
+                &drawn.rgba,
+            ),
+            offset_px: vec2(
+                integral - (drawn.left + PADDING) as f32,
+                -(drawn.ascent + PADDING) as f32,
+            ),
+            is_color: false,
         })
     })
 }

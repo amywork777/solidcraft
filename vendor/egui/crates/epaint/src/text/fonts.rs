@@ -701,7 +701,21 @@ impl FontsImpl {
         let Some(glyph_info) = face.glyph_info(c, &metrics) else {
             return 0.0;
         };
-        glyph_info.advance_width_unscaled.0 * face.px_scale_factor(font_size)
+        face.browser_advance_px(c.encode_utf8(&mut [0; 4]), None, &metrics)
+            .unwrap_or_else(|| glyph_info.advance_width_unscaled.0 * face.px_scale_factor(font_size))
+    }
+
+    /// See [`FontFace::browser_advance_px`].
+    pub(super) fn browser_advance_px(
+        &mut self,
+        key: FontFaceKey,
+        text: &str,
+        next: Option<char>,
+        metrics: &StyledMetrics,
+    ) -> Option<f32> {
+        self.faces
+            .get_mut(key)?
+            .browser_advance_px(text, next, metrics)
     }
 
     /// Do the installed fonts have this glyph?

@@ -59,7 +59,7 @@ when the theme no longer offers blur.
   `accessibilityDisplayShouldReduceTransparency()`, with `NSWorkspace` and
   `NSAccessibility` features and an autorelease pool on the observer thread.
 - Other operating systems currently have no signal here. Unknown does not disable
-  blur. Browser rendering is independently unavailable as described above.
+  blur.
 
 Platform readings and propagation latency still require manager validation on
 their respective systems. Evidence fixtures never modify the host OS settings.
@@ -255,12 +255,12 @@ painting.
 `blur::Capability` is `Available` or `Unavailable(reason)`. `State::capability_for(viewport)`
 distinguishes a missing GPU/native split scene, a software adapter, unsupported filterable/renderable
 formats, resource refusal and a lost device, per window. The actual adapter is classified from its
-cached `DeviceType` (`Cpu` is software); no renderer-name guessing. Software adapters and web paths
+cached `DeviceType` (`Cpu` is software); no renderer-name guessing. Software adapters
 allocate no effect resources or markers. What a workspace view shows is no longer a reason.
 
-Web still uses eframe's unvendored `src/web/web_painter_wgpu.rs`, not the native pass owner. Both
-WebGPU and WebGL2 report unavailable (`prefs.blur_web`) until that owner has an equivalent hook. The
-wasm build keeps the same API as stubs (`blur::Backdrop` returns `Shape::Noop`).
+On the web the vendored eframe painter (`src/web/web_painter_wgpu.rs`) calls the same frame hook as
+the native one, so WebGPU and WebGL2 blur wherever the adapter offers the formats above; elsewhere
+they report `prefs.blur_device`.
 
 `ui.render`, CLI snapshots and scenario `shot` remain model-only captures. They do not paint egui
 panels and cannot prove blur correctness. The GPU fixtures in `gpu.rs::tests` render actual app egui

@@ -1248,6 +1248,10 @@ in both themes. `SOLIDCRAFT_PREFERENCE_WIDGET_EVIDENCE=<dir>` keeps the CPU-rend
 
 Assistant permission cards accept an optional `SettingsChoice.icon`; Do everything uses the existing warning artwork, including its exclamation mark.
 
+Two optional theme-file colours fall back to an older one until a file sets them:
+`colors.side_panel`, the ground of workspace panels such as the Browser (`toolbar`), and
+`colors.drawing_stage`, the stage around a drawing's sheet (`viewport_top`).
+
 `CardSurface` supplies nested card frames, bands, rules and selection painting. The optional
 `colors.card_fill` theme-file key accepts `#rrggbb` or `#rrggbbaa`; its fallback lifts
 `dialog_body` towards `form_ink` and stays translucent. Built-in Light/Dark retain their

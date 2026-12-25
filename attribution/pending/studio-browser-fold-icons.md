@@ -1,0 +1,2 @@
+| crates/look/icons/design/svg/flat/collapse_all.svg | SolidCraft contributors | single-colour application/navigation icon master (64 grid), original artwork drawn for the Browser's Collapse All row | SolidCraft Brand Licence (LICENSE-BRAND) |
+| crates/look/icons/design/svg/flat/expand_all.svg | SolidCraft contributors | single-colour application/navigation icon master (64 grid), original artwork drawn for the Browser's Expand All row | SolidCraft Brand Licence (LICENSE-BRAND) |

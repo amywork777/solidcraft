@@ -48,6 +48,17 @@ impl AppRunner {
     ) -> Result<Self, String> {
         let egui_ctx = egui::Context::default();
         egui_ctx.add_glyph_rasterizer(super::canvas_glyphs::glyph_rasterizer());
+        if canvas.id() == "solidcraft_canvas"
+            && let Some(root) = web_sys::window().and_then(|window| window.document())
+                .and_then(|document| document.document_element())
+            && root.has_attribute("data-studio-canvas-font")
+        {
+            egui::epaint::text::install_browser_text(egui::epaint::text::BrowserText {
+                advance: super::canvas_glyphs::page_font_advance,
+                paint: super::canvas_glyphs::paint_page_font,
+            });
+            let _ = root.set_attribute("data-studio-font-rasterizer", "active");
+        }
 
         #[allow(clippy::allow_attributes, unused_assignments)]
         #[cfg(feature = "glow")]
@@ -310,7 +321,9 @@ impl AppRunner {
 
             self.handle_platform_output(platform_output);
             self.textures_delta.append(textures_delta);
-            self.clipped_primitives = Some(self.egui_ctx.tessellate(shapes, pixels_per_point));
+            let mut primitives = self.egui_ctx.tessellate(shapes, pixels_per_point);
+            soften_studio_paint(&mut primitives);
+            self.clipped_primitives = Some(primitives);
         } else {
             // The tab is hidden, so we run no egui pass at all.
             // That way all ui state is left untouched, and is still there
@@ -468,4 +481,37 @@ impl epi::Storage for LocalStorage {
     }
 
     fn flush(&mut self) {}
+}
+
+/// Soften literal egui paint, such as the transport triangle, after theme
+/// resolution. Native viewport callbacks and image textures keep their colors.
+fn soften_studio_paint(primitives: &mut [egui::ClippedPrimitive]) {
+    let Some(root) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+    else {
+        return;
+    };
+    let Some(tint) = root.get_attribute("data-studio-shadow-ink") else {
+        return;
+    };
+    let Some(rgb) = tint.strip_prefix('#').and_then(|hex| u32::from_str_radix(hex, 16).ok()) else {
+        return;
+    };
+    let threshold = if root.get_attribute("data-theme").as_deref() == Some("light") { 51 } else { 24 };
+    for primitive in primitives {
+        if let egui::epaint::Primitive::Mesh(mesh) = &mut primitive.primitive {
+            if mesh.texture_id != egui::TextureId::default() {
+                continue;
+            }
+            for vertex in &mut mesh.vertices {
+                let [r, g, b, alpha] = vertex.color.to_srgba_unmultiplied();
+                if alpha != 0 && (54 * r as u32 + 183 * g as u32 + 19 * b as u32) < threshold * 256 {
+                    vertex.color = egui::Color32::from_rgba_unmultiplied(
+                        (rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, alpha,
+                    );
+                }
+            }
+        }
+    }
 }

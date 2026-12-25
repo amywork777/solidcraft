@@ -1372,6 +1372,12 @@ pub struct Tokens {
     pub selected_bg: Color32,
     /// Translucent nested content card, lifted from the dialog body.
     pub card_fill: Color32,
+    /// Ground of docked and floating workspace panels such as the Browser. Fully transparent means
+    /// `toolbar`: read it through [`Tokens::side_panel_fill`].
+    pub side_panel: Color32,
+    /// Stage around a drawing's sheet. Fully transparent means `viewport_top`: read it through
+    /// [`Tokens::drawing_stage_fill`].
+    pub drawing_stage: Color32,
     /// Ground under every Preferences figure.
     pub figure_ground: Color32,
     /// Outlines and reference lines of Preferences figures.
@@ -1484,6 +1490,17 @@ pub struct Tokens {
 }
 
 impl Tokens {
+    /// The ground of workspace panels: a theme's own `side_panel`, or the ribbon's `toolbar`.
+    pub fn side_panel_fill(&self) -> Color32 {
+        if self.side_panel.a() == 0 { self.toolbar } else { self.side_panel }
+    }
+
+    /// The stage around a drawing's sheet: a theme's own `drawing_stage`, or the 3D view's top
+    /// colour.
+    pub fn drawing_stage_fill(&self) -> Color32 {
+        if self.drawing_stage.a() == 0 { self.viewport_top } else { self.drawing_stage }
+    }
+
     /// Default for theme files that omit card_fill; built-in palettes retain their glass overlays.
     pub fn derived_card_fill(&self) -> Color32 {
         let [r, g, b, _] = self.form_ink.to_srgba_unmultiplied();
@@ -1583,6 +1600,10 @@ impl Tokens {
             // Keep the existing primary-text floor in that case so opacity still works.
             *fill = if protected.a() < 255 { protected } else { readable_fill(*fill, &body_inks, scale) };
         }
+        if self.side_panel.a() > 0 {
+            let protected = readable_fill(self.side_panel, &all_inks, scale);
+            self.side_panel = if protected.a() < 255 { protected } else { readable_fill(self.side_panel, &body_inks, scale) };
+        }
         self.nav_tip = readable_fill(self.nav_tip, &[self.nav_tip_ink], scale);
     }
 
@@ -1603,6 +1624,8 @@ impl Tokens {
             &mut self.panel,
             &mut self.panel_header,
             &mut self.toolbar,
+            &mut self.side_panel,
+            &mut self.drawing_stage,
             &mut self.timeline,
             &mut self.timeline_item,
             &mut self.dialog_bg,
@@ -1663,6 +1686,7 @@ impl Tokens {
             self.viewport_top = Color32::from_rgb(r, g, b);
             self.viewport_middle = middle.map(|[r, g, b]| Color32::from_rgb(r, g, b));
             self.viewport_bottom = Color32::from_rgb(r2, g2, b2);
+            self.drawing_stage = Color32::TRANSPARENT;
         }
         self
     }
@@ -1716,6 +1740,7 @@ impl Tokens {
             viewport_top: view.viewport_top,
             viewport_middle: view.viewport_middle,
             viewport_bottom: view.viewport_bottom,
+            drawing_stage: view.drawing_stage,
             grid: view.grid,
             grid_major: view.grid_major,
             body_selected: view.body_selected,

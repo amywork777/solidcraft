@@ -1307,10 +1307,24 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, method: &str, p: &Value, in
         }
         // The solved joint pose the preview shows: what a client follows a joint with (#19437).
         "control.joint_pose" => ok(crate::control_joint_pose::snapshot(app)),
+        // The parts go back where the design has them, after `motion.play` showed steps with `preview`.
+        "motion.rest" => ok(json!({"rested": crate::viewport::joint_motions::rest(&mut app.session)})),
         // What the MCP server bridged to this app shapes its output with (Preferences › AI).
         "mcp.options" => ok(json!({"compact": app.preferences.mcp_compact})),
         "ui.messages" => ok(crate::messages::control(app, p)),
         "ui.inspect" => ui_inspect(app),
+        "ui.studioRibbon" if app.embed_editor => {
+            if let Some(hidden) = p.get("hidden").and_then(Value::as_bool) {
+                app.studio_hide_ribbon = hidden;
+                app.ui.ribbon_open = false;
+                if hidden {
+                    app.shell.ribbon_overlay = None;
+                }
+            }
+            ok(json!({"hidden": app.studio_hide_ribbon}))
+        }
+        "ui.studioPreview" if app.embed_editor => wrap(crate::studio_preview::control(app, p)),
+        "ui.studioPlaced" if app.embed_editor => ok(crate::studio_preview::placed(app)),
         "ui.describe" => with(p, |q| wrap(app.describe_modules(ctx, q))),
         "ui.file" => with(p, |q| ui_file(app, q)),
         "ui.documents" => {
@@ -1950,21 +1964,21 @@ fn ui_start(app: &mut SolveApp, q: params::Start) -> Outcome {
     }
     let preset = match (id, q.params) {
         (_, Value::Null) => None,
-        ("joint.drive" | "motion.study", params) => Some(params),
+        ("joint.drive" | "motion.study" | "explode.create", params) => Some(params),
         ("solid.extrude" | "solid.revolve", params) => return start_on_sketch(app, id, &params),
         _ => {
             return err(format!(
-                "`{id}` takes no ui.start params yet (joint.drive takes joint, values; motion.study takes study; solid.extrude and solid.revolve take sketch)"
+                "`{id}` takes no ui.start params yet (joint.drive takes joint, values; motion.study takes study; explode.create takes moves; solid.extrude and solid.revolve take sketch)"
             ));
         }
     };
     app.start(id);
     let Some(params) = preset else { return ok(started(app)) };
-    let set = if id == "motion.study" {
+    let set = if id != "joint.drive" {
         let Some(crate::dialogs::Kind::Motion(k)) = app.dialog.as_mut().map(|d| &mut d.kind) else {
-            return err("Motion Study did not open");
+            return err(if id == "motion.study" { "Motion Study did not open" } else { "Exploded View did not open" });
         };
-        crate::dialogs_motion::preset(&app.session, k, &params)
+        if id == "motion.study" { crate::dialogs_motion::preset(&app.session, k, &params) } else { crate::dialogs_motion::preset_explode(k, &params) }
     } else {
         if app.tree.capture_prompt.is_some() {
             return err("Drive Joints waits for the Capture Position question (ui.capture)");

@@ -199,6 +199,14 @@ impl WebPainter for WebPainterWgpu {
             pixels_per_point,
         };
 
+        // SolidCraft: the effect prepares for this window before any buffers are uploaded.
+        if let Some(effect) = &render_state.renderer.read().frame_compositor {
+            effect.begin_viewport(egui::ViewportId::ROOT.0.value());
+            if size_in_pixels.contains(&0) {
+                effect.suspend();
+            }
+        }
+
         let user_cmd_bufs = {
             let mut renderer = render_state.renderer.write();
             #[expect(clippy::iter_over_hash_type)] // Order doesn't matter here
@@ -291,60 +299,74 @@ impl WebPainter for WebPainterWgpu {
                 let target_view =
                     target_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-                let render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: clear_color[0] as f64,
-                                g: clear_color[1] as f64,
-                                b: clear_color[2] as f64,
-                                a: clear_color[3] as f64,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                        depth_slice: None,
-                    })],
-                    depth_stencil_attachment: self.depth_texture_view.as_ref().map(|view| {
-                        wgpu::RenderPassDepthStencilAttachment {
-                            view,
-                            depth_ops: self
-                                .depth_stencil_format
-                                .is_some_and(|depth_stencil_format| {
-                                    depth_stencil_format.has_depth_aspect()
-                                })
-                                .then_some(wgpu::Operations {
-                                    load: wgpu::LoadOp::Clear(1.0),
-                                    // It is very unlikely that the depth buffer is needed after egui finished rendering
-                                    // so no need to store it. (this can improve performance on tiling GPUs like mobile chips or Apple Silicon)
-                                    store: wgpu::StoreOp::Discard,
+                // SolidCraft: the pass owner selects offscreen composition once, as in winit.rs.
+                let composed = self.depth_stencil_format.is_none()
+                    && renderer.frame_compositor.as_ref().is_some_and(|effect| {
+                        effect.render(
+                            &renderer,
+                            &mut encoder,
+                            &target_view,
+                            clipped_primitives,
+                            &screen_descriptor,
+                            clear_color,
+                        )
+                    });
+                if !composed {
+                    let render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &target_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color {
+                                    r: clear_color[0] as f64,
+                                    g: clear_color[1] as f64,
+                                    b: clear_color[2] as f64,
+                                    a: clear_color[3] as f64,
                                 }),
-                            stencil_ops: self
-                                .depth_stencil_format
-                                .is_some_and(|depth_stencil_format| {
-                                    depth_stencil_format.has_stencil_aspect()
-                                })
-                                .then_some(wgpu::Operations {
-                                    load: wgpu::LoadOp::Clear(0),
-                                    store: wgpu::StoreOp::Discard,
-                                }),
-                        }
-                    }),
-                    label: Some("egui_render"),
-                    occlusion_query_set: None,
-                    timestamp_writes: None,
-                    multiview_mask: None,
-                });
+                                store: wgpu::StoreOp::Store,
+                            },
+                            depth_slice: None,
+                        })],
+                        depth_stencil_attachment: self.depth_texture_view.as_ref().map(|view| {
+                            wgpu::RenderPassDepthStencilAttachment {
+                                view,
+                                depth_ops: self
+                                    .depth_stencil_format
+                                    .is_some_and(|depth_stencil_format| {
+                                        depth_stencil_format.has_depth_aspect()
+                                    })
+                                    .then_some(wgpu::Operations {
+                                        load: wgpu::LoadOp::Clear(1.0),
+                                        // It is very unlikely that the depth buffer is needed after egui finished rendering
+                                        // so no need to store it. (this can improve performance on tiling GPUs like mobile chips or Apple Silicon)
+                                        store: wgpu::StoreOp::Discard,
+                                    }),
+                                stencil_ops: self
+                                    .depth_stencil_format
+                                    .is_some_and(|depth_stencil_format| {
+                                        depth_stencil_format.has_stencil_aspect()
+                                    })
+                                    .then_some(wgpu::Operations {
+                                        load: wgpu::LoadOp::Clear(0),
+                                        store: wgpu::StoreOp::Discard,
+                                    }),
+                            }
+                        }),
+                        label: Some("egui_render"),
+                        occlusion_query_set: None,
+                        timestamp_writes: None,
+                        multiview_mask: None,
+                    });
 
-                // Forgetting the pass' lifetime means that we are no longer compile-time protected from
-                // runtime errors caused by accessing the parent encoder before the render pass is dropped.
-                // Since we don't pass it on to the renderer, we should be perfectly safe against this mistake here!
-                renderer.render(
-                    &mut render_pass.forget_lifetime(),
-                    clipped_primitives,
-                    &screen_descriptor,
-                );
+                    // Forgetting the pass' lifetime means that we are no longer compile-time protected from
+                    // runtime errors caused by accessing the parent encoder before the render pass is dropped.
+                    // Since we don't pass it on to the renderer, we should be perfectly safe against this mistake here!
+                    renderer.render(
+                        &mut render_pass.forget_lifetime(),
+                        clipped_primitives,
+                        &screen_descriptor,
+                    );
+                }
             }
 
             let capture_buffer =
@@ -365,6 +387,10 @@ impl WebPainter for WebPainterWgpu {
         render_state
             .queue
             .submit(core::iter::chain(user_cmd_bufs, [encoder.finish()]));
+        // SolidCraft: caches become valid only after the producer encoder was submitted.
+        if let Some(effect) = &render_state.renderer.read().frame_compositor {
+            effect.submitted();
+        }
 
         if let Some((frame, capture_buffer)) = frame_and_capture_buffer {
             if let Some(capture_buffer) = capture_buffer

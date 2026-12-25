@@ -2216,3 +2216,42 @@ mod tests {
         }
     }
 }
+
+// Keep the artwork in the SolidCraft runtime and reuse its palette and knockout renderer.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn studio_toolbar_icon(name: &str, dark: bool, size: u32) -> Vec<u8> {
+    use solidcraft_ui_egui::ui_kit::icons;
+
+    let size = size.clamp(16, 96);
+    let icon = icons::resolve(name);
+    if icon.placeholder {
+        return Vec::new();
+    }
+    let look = icons::Look::themed(dark, None, Default::default());
+    let Some(pixmap) = icons::doc_for(icon.master, size).and_then(|doc| icons::render(doc, look, size)) else {
+        return Vec::new();
+    };
+    let ink = icons::role_colour("ink", look);
+    let luma = |r: u8, g: u8, b: u8| 54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b);
+    let ink = if luma(ink.r(), ink.g(), ink.b()) < 51 * 256 { egui::Color32::from_rgb(44, 113, 151) } else { ink };
+    pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            let low = luma(c.red(), c.green(), c.blue()) < 51 * 256;
+            if low && c.alpha() != 0 { [ink.r(), ink.g(), ink.b(), c.alpha()] } else { [c.red(), c.green(), c.blue(), c.alpha()] }
+        })
+        .collect()
+}
+
+/// Evaluates a design in a worker that runs this same wasm, so the page never stops for it.
+/// Takes and returns JSON text ([`solidcraft_ui_egui::document_snapshot::evaluate`]).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn studio_evaluate(request: &str) -> Result<String, wasm_bindgen::JsValue> {
+    let request = serde_json::from_str(request).map_err(|e| js_sys::Error::new(&e.to_string()))?;
+    let reply = solidcraft_ui_egui::document_snapshot::evaluate(&request).map_err(|e| js_sys::Error::new(&e))?;
+    Ok(reply.to_string())
+}

@@ -13,7 +13,7 @@ use solidcraft_engine::Sel;
 use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::geom::prelude::*;
 
-use crate::dialogs::Kind;
+use crate::dialogs::{Dialog, Kind};
 use crate::scenario::{Harness, handle_at, rect_of};
 use crate::viewport::Hit;
 
@@ -71,6 +71,26 @@ fn last_hole(h: &Harness) -> (u64, Vec3) {
 
 fn solid_at(h: &Harness, p: Vec3) -> bool {
     h.app.session.model.state().bodies.iter().any(|b| b.body.classify_point(p).unwrap() == solidcraft_engine::kernel::PointClass::Inside)
+}
+
+/// A pick on a coarse display facet, further inside a rounded face than the engine takes for the
+/// face, still places the hole: at the point of the exact face nearest it.
+#[test]
+fn a_hole_picked_on_a_coarse_facet_of_a_rounded_face_starts_on_the_face() {
+    let mut h = Harness::new();
+    h.app.run("solid.cylinder", json!({"radius": 8, "height": 30})).unwrap();
+    let (name, index) = {
+        let model = h.app.session.model.state();
+        let b = &model.bodies[0];
+        (b.name.clone(), (0..b.body.face_count()).find(|f| b.body.planar_face(*f).is_none()).unwrap())
+    };
+    let inside = Vec3::new(0.0, -7.96, 15.0);
+    let mut d = Dialog::for_command(&h.app, "solid.hole").unwrap();
+    d.inputs[0].items = vec![Sel::Face { body: name, index, point: inside }];
+    let commands = crate::dialogs::apply_commands(&h.app, &d).unwrap();
+    let at: Vec<f64> = serde_json::from_value(commands[0].1["position"].clone()).unwrap();
+    assert!((at[0].hypot(at[1]) - 8.0).abs() < 1e-6 && (at[2] - 15.0).abs() < 1e-6, "{at:?}");
+    h.app.run("solid.hole", commands[0].1.clone()).unwrap();
 }
 
 const MIDDLE: Vec3 = Vec3::new(20.0, 15.0, 20.0);

@@ -110,6 +110,18 @@ pub(crate) fn moved_bodies(app: &SolveApp) -> Vec<usize> {
     drawn(app).map_or_else(Vec::new, |l| l.carried.iter().enumerate().filter_map(|(i, c)| c.map(|_| i)).collect())
 }
 
+/// End the steps `motion.play` previews: its frame, and the poses it showed, go away. Whether there were any.
+pub(crate) fn rest(s: &mut solidcraft_engine::Session) -> bool {
+    let Some(shown) = s.play_preview.take() else { return false };
+    if s.drag_preview.as_ref().is_some_and(|d| Arc::ptr_eq(&d.design, &shown.design)) {
+        s.drag_preview = None;
+    }
+    if shown.poses {
+        s.pending_poses = None;
+    }
+    true
+}
+
 /// Follow the drag under way: whether this frame draws it by moving its bodies, and each
 /// carrier's move.
 pub(crate) fn follow(app: &mut SolveApp) {
@@ -117,14 +129,8 @@ pub(crate) fn follow(app: &mut SolveApp) {
     // view shown, a free move), shows nothing any more: its frame and poses go, so they don't draw
     // over the new moves, and the next drag or study starts from the design.
     let s = &mut app.session;
-    if let Some(shown) = s.play_preview.as_ref().filter(|p| !Arc::ptr_eq(&p.design, &s.doc) || p.pending != s.pending_moves) {
-        if s.drag_preview.as_ref().is_some_and(|d| Arc::ptr_eq(&d.design, &shown.design)) {
-            s.drag_preview = None;
-        }
-        if shown.poses {
-            s.pending_poses = None;
-        }
-        s.play_preview = None;
+    if s.play_preview.as_ref().is_some_and(|p| !Arc::ptr_eq(&p.design, &s.doc) || p.pending != s.pending_moves) {
+        rest(s);
     }
     let motions = app.viewport.joint_motions.take();
     app.viewport.joint_motions = next(app, motions);

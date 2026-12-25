@@ -1776,7 +1776,7 @@ impl crate::SolveApp {
         } else {
             None
         };
-        let cards = if !self.embedded {
+        let cards = if !self.embedded && !self.studio_hide_ribbon {
             let cards = crate::toolbar::shell_cards(self, placement);
             placement.min.y = cards.bottom.min(placement.bottom()).max(placement.top());
             vec![cards.workspace, cards.ribbon]
@@ -1902,7 +1902,7 @@ impl crate::SolveApp {
         // Chrome paints and receives input above the full-domain scene. Its
         // measured rectangles affect usable space, never the camera projection.
         crate::status_bar::show(self, ui);
-        if !self.embedded {
+        if !self.embedded && !self.studio_hide_ribbon {
             crate::toolbar::toolbar(self, ui);
         }
         crate::ui_kit::Container::new(ui.ctx(), crate::ui_kit::Surface::Viewport)
