@@ -1065,8 +1065,9 @@ pub fn sync_backend(app: &mut SolveApp) {
 }
 
 /// How long a cooperative render works in each frame: long enough to be most of it, short
-/// enough that the progress bar moves and Cancel answers.
-const COOPERATIVE_FRAME: std::time::Duration = std::time::Duration::from_millis(24);
+/// enough that the progress bar moves and Cancel answers. Tests do one slice a frame, so what a frame
+/// gets through does not depend on the machine.
+const COOPERATIVE_FRAME: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 0 } else { 24 });
 
 /// Cooperative work belongs to the frame loop, never to a status/control request. Keep
 /// scheduling frames even after leaving Render so a browser job can finish in Design.
